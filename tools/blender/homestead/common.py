@@ -77,7 +77,6 @@ MAP_TOKENS = (
 EXT_ORDER_FLOAT = ("exr", "png", "tif", "jpg")
 EXT_ORDER_8BIT = ("jpg", "png", "exr")
 FLOAT_MAPS = ("normal_gl", "normal_dx", "displacement")
-SRGB_MAPS = ("diffuse",)
 
 DEFAULT_TILE_M = (2.0, 2.0)  # used when a set has no tile size in the manifest
 DEFAULT_DISPLACEMENT_SCALE_M = 0.01  # used when the manifest has no measured value
@@ -134,12 +133,6 @@ def direction_from_angles(azimuth_deg, elevation_deg):
     """Unit vector for an azimuth ``atan2(y, x)`` and an elevation above the horizon, both in degrees."""
     az, el = math.radians(azimuth_deg), math.radians(elevation_deg)
     return Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
-
-
-def angles_from_direction(direction):
-    """``(azimuth_deg, elevation_deg)`` of a direction vector (inverse of :func:`direction_from_angles`)."""
-    d = Vector(direction).normalized()
-    return math.degrees(math.atan2(d.y, d.x)), math.degrees(math.asin(max(-1.0, min(1.0, d.z))))
 
 
 def _scene(scene=None):
@@ -423,15 +416,6 @@ def hdri_file(role_or_id, res=None):
         if r in by_res:
             return by_res[r]
     raise FileNotFoundError("HDRI %r: no file under hdris/%s/ in %s" % (role_or_id, asset_id, ", ".join(cache_roots())))
-
-
-def model_file(role_or_id):
-    """Absolute path of a model's pinned ``.gltf`` (``models/<id>/<id>_<res>.gltf``).
-
-    :func:`import_model` may load a higher-resolution ``.gltf`` lying beside it (4k when it was fetched).
-    """
-    entry, root = model_entry(role_or_id)
-    return os.path.join(root, entry["gltf"])
 
 
 _MODEL_EXTRA_MAP = re.compile(r"^(?P<stem>.*?)_?(?P<kind>alpha|opacity)_(\d+k)\.(png|jpg)$", re.IGNORECASE)
@@ -1861,16 +1845,6 @@ def mask_noise(g, scale_m=1.0, threshold=0.5, softness=0.1, detail=5.0, roughnes
                        interpolation="SMOOTHSTEP")
 
 
-def mask_vertex_color(g, attribute="Col", channel="R"):
-    """Mask painted or generated into a colour attribute. ``channel`` is ``"R"``, ``"G"``, ``"B"`` or ``"A"``."""
-    node = g.node("ShaderNodeVertexColor", layer_name=attribute)
-    if channel == "A":
-        return node.outputs["Alpha"]
-    sep = g.node("ShaderNodeSeparateColor", mode="RGB")
-    g.link(node.outputs["Color"], sep.inputs["Color"])
-    return sep.outputs["RGB".index(channel)]
-
-
 def mask_attribute(g, name):
     """Mask from a float attribute on the mesh (a vertex group written with :func:`set_vertex_weights`
     is NOT visible to shaders; use :func:`set_float_attribute` or a colour attribute)."""
@@ -1936,15 +1910,6 @@ def mask_slope(g, flat_deg=20.0, steep_deg=60.0):
     _x, _y, up = g.separate_xyz(normal)
     return g.map_range(up, math.cos(math.radians(steep_deg)), math.cos(math.radians(flat_deg)), 0.0, 1.0,
                        interpolation="SMOOTHSTEP")
-
-
-def mask_combine(g, a, b, op="MULTIPLY"):
-    """Combine two masks: ``"MULTIPLY"`` (both), ``"MAXIMUM"`` (either), ``"MINIMUM"``, ``"ADD"``,
-    ``"SUBTRACT"`` (a without b), ``"SCREEN"`` (soft either). The result is clamped to 0..1."""
-    if op == "SCREEN":
-        return g.math("SUBTRACT", 1.0, g.math("MULTIPLY", g.math("SUBTRACT", 1.0, a), g.math("SUBTRACT", 1.0, b)),
-                      clamp=True)
-    return g.math(op, a, b, clamp=True)
 
 
 def mask_levels(g, mask, low=0.0, high=1.0, invert=False):
@@ -2250,24 +2215,6 @@ def apply_modifiers(obj, keep_adaptive_subdivision=True):
     return obj
 
 
-def apply_transform(obj, location=True, rotation=True, scale=True):
-    """Bake the object's transform into its mesh (no operator). Needed before box-unwrapping scaled pieces."""
-    loc, rot, scl = obj.matrix_basis.decompose()
-    m = Matrix.Identity(4)
-    if scale:
-        m = Matrix.Diagonal(scl).to_4x4() @ m
-    if rotation:
-        m = rot.to_matrix().to_4x4() @ m
-    if location:
-        m = Matrix.Translation(loc) @ m
-    obj.data.transform(m)
-    obj.data.update()
-    obj.matrix_basis = (Matrix.Translation(Vector((0, 0, 0)) if location else loc)
-                        @ (Matrix.Identity(4) if rotation else rot.to_matrix().to_4x4())
-                        @ (Matrix.Identity(4) if scale else Matrix.Diagonal(scl).to_4x4()))
-    return obj
-
-
 def join_objects(objects, name=None):
     """Join mesh objects into the first one (materials, UVs, attributes and world positions are kept).
 
@@ -2341,37 +2288,6 @@ def hide_collection(collection, scene=None, hide=True):
         lc = find(view_layer.layer_collection)
         if lc is not None:
             lc.exclude = bool(hide)
-
-
-def set_color_attribute(obj, name="Col", value=(1.0, 1.0, 1.0, 1.0), domain="POINT"):
-    """Create/overwrite a colour attribute and make it the render colour.
-
-    ``value`` is an RGBA tuple, or a function ``f(position: Vector, normal: Vector) -> (r, g, b, a)`` of
-    the local vertex position and normal (``domain="POINT"``; ``"CORNER"`` also works and calls the
-    function per face corner). Materials read it with :func:`mask_vertex_color`.
-    """
-    mesh = obj.data
-    attr = mesh.color_attributes.get(name)
-    if attr is not None and (attr.domain != domain or attr.data_type != "FLOAT_COLOR"):
-        mesh.color_attributes.remove(attr)
-        attr = None
-    if attr is None:
-        attr = mesh.color_attributes.new(name=name, type="FLOAT_COLOR", domain=domain)
-    if callable(value):
-        if domain == "POINT":
-            for v in mesh.vertices:
-                attr.data[v.index].color = tuple(value(v.co, v.normal))
-        else:
-            for loop in mesh.loops:
-                v = mesh.vertices[loop.vertex_index]
-                attr.data[loop.index].color = tuple(value(v.co, v.normal))
-    else:
-        flat = [float(c) for c in value] * len(attr.data)
-        attr.data.foreach_set("color", flat)
-    mesh.color_attributes.active_color = attr
-    mesh.color_attributes.render_color_index = list(mesh.color_attributes).index(attr)
-    mesh.update()
-    return attr
 
 
 def set_float_attribute(obj, name, value=1.0, domain="POINT"):
@@ -2653,72 +2569,6 @@ def scatter_on_surface(surface, instances, density=10.0, density_attribute=None,
     set_modifier_input(mod, "Align To Normal", float(align_to_normal))
     set_modifier_input(mod, "Sink", float(sink_m))
     return host
-
-
-def count_instances(obj):
-    """Number of instances an object generates (e.g. a scatter host), from the evaluated depsgraph."""
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    depsgraph.update()
-    return sum(1 for inst in depsgraph.object_instances
-               if inst.is_instance and inst.parent is not None and inst.parent.original == obj)
-
-
-def scatter_python(surface, sources, count, weight_fn=None, seed=0, scale=(0.8, 1.2), yaw_deg=360.0, tilt_deg=5.0,
-                   align_to_normal=0.0, sink_m=0.0, name="scatter", collection=None):
-    """Fallback scatter without Geometry Nodes: ``count`` linked duplicates placed on random points of
-    ``surface`` (area weighted, optionally thinned by ``weight_fn(position: Vector) -> 0..1`` in world
-    space). Slower to build and heavier in the .blend than :func:`scatter_on_surface`, but every instance
-    is an ordinary object that can be moved by hand; use it for a few dozen hero stones.
-
-    Returns the list of new objects.
-    """
-    rng = random.Random(seed)
-    mesh = surface.data
-    mesh.calc_loop_triangles()
-    matrix = surface.matrix_world
-    tris = []
-    total = 0.0
-    for t in mesh.loop_triangles:
-        a, b, c = (matrix @ mesh.vertices[i].co for i in t.vertices)
-        area = (b - a).cross(c - a).length * 0.5
-        if area > 0.0:
-            total += area
-            tris.append((total, a, b, c))
-    coll = collection if isinstance(collection, bpy.types.Collection) else get_collection(collection or name)
-    sources = [sources] if isinstance(sources, bpy.types.Object) else list(sources)
-    out = []
-    attempts = 0
-    while len(out) < count and attempts < count * 50 and tris:
-        attempts += 1
-        pick = rng.uniform(0.0, total)
-        lo, hi = 0, len(tris) - 1
-        while lo < hi:
-            mid = (lo + hi) // 2
-            if tris[mid][0] < pick:
-                lo = mid + 1
-            else:
-                hi = mid
-        _acc, a, b, c = tris[lo]
-        u, v = rng.random(), rng.random()
-        if u + v > 1.0:
-            u, v = 1.0 - u, 1.0 - v
-        p = a + (b - a) * u + (c - a) * v
-        if weight_fn is not None and rng.random() > weight_fn(p):
-            continue
-        normal = (b - a).cross(c - a).normalized()
-        up = Vector((0.0, 0.0, 1.0)).lerp(normal, align_to_normal).normalized()
-        rot = up.to_track_quat("Z", "Y") @ Euler((math.radians(rng.uniform(-tilt_deg, tilt_deg)),
-                                                  math.radians(rng.uniform(-tilt_deg, tilt_deg)),
-                                                  math.radians(rng.uniform(0.0, yaw_deg))), "XYZ").to_quaternion()
-        src = rng.choice(sources)
-        inst = bpy.data.objects.new("%s.%04d" % (name, len(out)), src.data)
-        s = rng.uniform(scale[0], scale[1])
-        inst.scale = (s, s, s)
-        inst.rotation_euler = rot.to_euler()
-        inst.location = p - (rot @ Vector((0.0, 0.0, sink_m)))
-        coll.objects.link(inst)
-        out.append(inst)
-    return out
 
 
 # -------------------------------------------------------------------------------------------------- camera

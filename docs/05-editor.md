@@ -66,6 +66,9 @@ classes would add plumbing without hiding anything.
   - game types: `VE_REGISTER_TYPE(...)` in a game .cpp. The executable's
     object files are always linked, so static registrars work there.
 - Asset fields (models, audio clips) are stored as paths.
+- `ve::Curve` and `ve::Gradient` fields are drawn and edited with the mouse; `.fromTo()` names a vec2's numbers *from* and *to*.
+- `kindOf<Base>()` makes a type one of the kinds of `Base`; `TypeRegistry::kindsOf<Base>()` lists them (layers of an effect).
+- An asset type with a `component` can be dragged into the view: that makes an object with the component, its `field` set to the file.
 
 ### Persistence rules
 - `GameObject::persistent` and `Component::persistent` (both false by default)
@@ -161,7 +164,7 @@ Load with `ve::SceneSerializer::load(scene, "scenes/x.json")`.
 
 ### Working it from code
 
-Programs that work the editor without a mouse (the agents' tools, [30-ai-agents.md](30-ai-agents.md)) use the
+Programs that work the editor without a mouse (the agents' tools, [33-ai-agents.md](33-ai-agents.md)) use the
 same operations as the panels, and these: `beginGroup()` ... `endGroup(label)` makes everything between them one
 undo step, `cancelGroup()` takes it back as if it never was; `view()`, `setView()` and `frameSelection()` move the
 view; `pickObject(pixel, found)` says what is at a pixel without selecting it; `brushTerrain()`, `placePlants()` and
@@ -227,17 +230,31 @@ files as tiles in the middle, the selected one's details on the right.
   menu put the asset in front of the camera; dragging a tile into the view
   drops it where the mouse points (on the ground). Models become a
   `ModelInstance`, prefabs an instance, sounds an `AudioSource`, images a
-  decal (`DecalProjector`). Scenes open, and .material / .biome / .subbiome / .foliage /
-  .grass files open in their editor. `Editor::placeAsset(path, position)` does
+  decal (`DecalProjector`). Scenes open, and data files (.material, .biome,
+  .mood, a game's own kinds) open in the Asset panel. `Editor::placeAsset(path, position)` does
   the same from code.
+- **Preview** (a button in the details, or the right-click menu; `veditor/qt/PreviewPanel.cpp`) shows a
+  model, plant, grass, prefab or material on its own in a window. Drag to turn it, use the wheel or
+  the slider to move it away. Below the picture is what each level costs and how far it reaches, the
+  one the game draws at that distance in bold; choose a level instead to see it at any distance, and
+  **Enlarge** to look closely at one where it takes over. **Wireframe** draws the triangles' edges over
+  it, in the colours of the view's wireframe (green for LOD0 ... magenta for an impostor's card). Saving the model's settings updates it.
+  The light is a plain sun and sky, without shadows or wind. `ve::ui::PartsRenderer` draws it.
+- **From a field to its asset:** the arrow button after a field that names a file, or a biome or
+  sub-biome, selects it in this panel and opens it if it is edited in the Asset panel, where the
+  back button returns (`goToAsset`).
+- **New assets:** a right-click in the panel, or Assets > New, has a submenu for each
+  category: Audio, Rendering, World, and the game's own. Every kind of data file that is
+  registered is there (`TypeBuilder::asset`), also those of the project's code
+  (docs/03-conventions.md, "A kind of asset of your own").
 - **Cook settings:** the details panel edits the settings file next to the
   asset:
   - images: `<image>.texture` (type, mipmaps, compression, max size, alpha
     mips, filter, wrap). Saving writes it and reloads the texture in place
     (`AssetManager::reloadTexture`): everything using it updates at once,
     from the source image (max size applied) or, once cooked, the cooked copy.
-  - models: `<model>.model` (auto LODs, impostor, a .material per glTF
-    material slot). Save writes it; "Save and cook" also cooks it. Objects
+  - models: `<model>.model` (levels and impostor, and when they change, for everything that
+    uses the model; a .material per glTF material slot). Save writes it; "Save and cook" also cooks it. Objects
     placed or loaded from then on use it (`AssetManager::forgetModel`).
   - sounds: `<sound>.audio` (compression, quality, mono, sample rate), used by
     the next cook.
@@ -264,6 +281,10 @@ by the project's other `.biome` / `.subbiome` files, marked "not on this terrain
 doesn't exist any more is kept and shown in yellow. Where game code can add names
 later (buses, collision layers, input actions), **Other name...** takes any text.
 
+**Where a plant grows by the terrain's maps** (`environment` of a .foliage or .grass file) is such
+a list: a row for each map with **within** or **not within**, the range, and how softly it ends.
+All rows must hold. "Not within" moisture 0.7 to 1 keeps a plant off wet ground.
+
 Scene files keep the same strings as before ("a.ogg; b.ogg", "Savannah:1, Swamp:0.5").
 Your own components get this by describing the field
 (`ve/scene/FieldList.hpp`; docs/29-game-projects.md, 6a).
@@ -272,7 +293,12 @@ Your own components get this by describing the field
 Ambience and placed sounds (a campfire) play in Edit mode, heard from the editor's
 camera; **music only plays in the game**. Play and Stop start every sound over, so nothing
 a game started goes on after Stop. While the game runs standalone the editor is
-silent. **Listen** in the Assets panel plays a file at any time.
+silent. **Listen** in the Assets panel plays the selected file at any
+time; it can be paused, stopped and moved through with the slider, and ends when another file is selected.
+
+### Effects
+Effect files open in the effect editor, a program of its own with a timeline and a small stage:
+[31-effect-files.md](31-effect-files.md). What is saved there shows here at once.
 
 ### Splines
 **Create > Spline** makes a short spline in front of the camera and starts
@@ -360,12 +386,27 @@ nothing. Repair the file and save or open the scene again, or delete it to have 
 
 ### Biomes and plants
 Biomes, sub-biomes, foliage and grass are files that scenes share, not objects:
-Assets > New biome, New sub-biome, New plant, New grass. Select the Terrain:
+Assets > New > World. Select the Terrain:
 **Biomes** and **Sub-biomes** in the Tools panel list the files it uses, with
 buttons to add one, make one, order them, take one off and open it. A biome's
 file says what grows there and how densely; the terrain grows it. Files are
-edited in the Asset panel, and every scene that lists them follows. A sub-biome
-lies where a TerrainMask, a river or a lake lays it (docs/06-world.md).
+edited in the Asset panel, and every scene that lists them follows.
+
+**A sub-biome** says what is different in some places of a biome (a clearing, an oasis, a salt
+pan; docs/06-world.md):
+- **Where it lies:** **Lay** in the terrain's Tools (biomes have it too, for a patch of another biome) makes an area of it in front of the camera (a
+  TerrainMask: move it, set its radius, or give the object a Spline for a corridor). Rivers and lakes
+  name one for their banks. With a `coverage` above 0 it lies by itself, in patches, by height and
+  slope. `parent` keeps it inside one biome.
+- **Ground:** with **Own ground** it has colours and textures of its own; else the biome's stay.
+- **What grows here**, for foliage and for grass: **Replace the biome's** leaves nothing but the plants
+  you add (none: bare ground). Without it the biome's stay, at a density (and height, for grass)
+  you choose, and a plant you add is set by itself, or as a share of what the biome has.
+
+**Show where it grows**, in the same panel, colours the ground by where a biome, a sub-biome, a plant or
+a grass is expected: yellow fully, blue a little, dark not at all. It counts all the rules (biomes,
+heights, slope, patches, environment maps, clearings) and follows each change after a moment. Of a
+terrain larger than 2 km it covers the 2 km around the camera.
 
 ### Plants by hand
 Select the Terrain: **Plants by hand** in the Tools panel has

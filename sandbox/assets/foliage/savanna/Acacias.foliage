@@ -25,12 +25,5 @@
   "farMaxInstances": 48000,
   "mesh": "models/foliage/acacia.gltf",
   "windSway": 0.025,
-  "windFlutter": 0.004,
-  "impostor": true,
-  "meshLevels": 1,
-  "lodThresholds": [
-    0.28,
-    0.1,
-    0.035
-  ]
+  "windFlutter": 0.004
 }

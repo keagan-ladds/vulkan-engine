@@ -1,0 +1,59 @@
+#version 460
+// Fluid simulation, step 2: the flow carries itself along, hot gas rises, heavy
+// smoke sinks, flame churns, and the swirl force gives back the small eddies the
+// grid loses.
+// src = velocity, curl, matter.
+#include "fluid.glsl"
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID);
+    if (fluidOutside(c)) return;
+    vec3 uvw = fluidUvw(c);
+    VfxFluid f = fluid;
+    vec3 v = vec3(0.0);
+    if ((pc.flags & FLUID_RESET) == 0u) {
+        vec3 here = fluidFetch(pc.src.x, c).xyz;
+        vec3 from = uvw - (here * pc.dt - f.shift.xyz) / (pc.cell * vec3(fluidCells()));
+        v = fluidRead(pc.src.x, from).xyz * fluidInside(from);
+
+        vec4 matter = fluidFetch(pc.src.z, c);
+        v.y += (f.motion.x * matter.y - f.motion.w * matter.x) * pc.dt;
+
+        // Vorticity confinement: push towards where it spins fastest. Only in
+        // smoke and fire (still air stays still).
+        float stuff = clamp((matter.x + matter.y) * 2.0, 0.0, 1.0);
+        if (stuff > 0.01 && f.motion.y > 0.0) {
+            vec3 grad = vec3(fluidFetch(pc.src.y, c + ivec3(1, 0, 0)).w - fluidFetch(pc.src.y, c - ivec3(1, 0, 0)).w,
+                             fluidFetch(pc.src.y, c + ivec3(0, 1, 0)).w - fluidFetch(pc.src.y, c - ivec3(0, 1, 0)).w,
+                             fluidFetch(pc.src.y, c + ivec3(0, 0, 1)).w - fluidFetch(pc.src.y, c - ivec3(0, 0, 1)).w);
+            vec3 curl = fluidFetch(pc.src.y, c).xyz;
+            v += cross(grad / max(length(grad), 1e-3), curl) * (f.motion.y * 6.0 * pc.cell * stuff * pc.dt);
+        }
+        // Flame churns: pushes that change from place to place and over time, in two sizes
+        // (the pressure step takes out what would squeeze the gas).
+        float churn = clamp(matter.y * 1.5, 0.0, 1.0) * f.motion.y;
+        if (churn > 0.01) {
+            vec3 q = fluidLumps(fluidPosition(c)) * 0.06 + f.launch.w + vec3(0.0, -0.11, 0.05) * pc.time;
+            vec3 big = fluidRead(pc.noise, q).gba - 0.45, small = fluidRead(pc.noise, q.yzx * 3.1).gba - 0.45;
+            v += (big * 9.0 + small * 14.0) * (churn * pc.dt);
+        }
+        v *= exp(-f.motion.z * pc.dt);
+    }
+    // The wind takes the gas along (less near the ground).
+    if (f.wind.w > 0.0) {
+        float height = f.shift.w > 0.5 ? mix(0.35, 1.0, clamp(uvw.y * 4.0, 0.0, 1.0)) : 1.0;
+        v += (f.wind.xyz * height - v) * (1.0 - exp(-f.wind.w * pc.dt));
+    }
+    if (f.feed.x > 0.0) {
+        vec3 outward;
+        float s = fluidSource(fluidPosition(c), outward) * min(f.feed.x * 2.0, 1.0);
+        // (Uneven: some of it shoots out ahead of the rest.)
+        float jet = fluidRead(pc.noise, outward * 0.4 + f.launch.w * 1.7).g;
+        v = mix(v, outward * f.launch.y * (0.3 + 1.6 * jet * jet * 1.8) + vec3(0.0, f.launch.z * (0.6 + 0.8 * jet), 0.0), s);
+    }
+    // (The speed limit keeps a step within a few cells: a hitch can't blow it up.)
+    float fastest = 12.0 * pc.cell / max(pc.dt, 1e-4);
+    v *= min(1.0, fastest / max(length(v), 1e-4));
+    imageStore(veStorage3D[pc.dst], c, vec4(v, 0.0));
+}

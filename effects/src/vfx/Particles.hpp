@@ -1,31 +1,26 @@
 #pragma once
 
 // =============================================================================
-// Particles - CPU-simulated billboard particles.
+// Particles - one stream of particles, set from code or in the editor.
 //
 //   auto& fire = go.addComponent<vfx::ParticleEmitter>();
 //   fire.settings.rate = 60;
 //   fire.settings.colorStart = {4.0f, 1.6f, 0.4f, 1.0f};   // HDR: >1 glows with bloom
 //   fire.settings.blend = ve::BlendMode::Additive;
 //
-// ParticleEmitter (a Component) spawns and simulates particles in update().
-// ParticlePass (RenderStage::Transparent) draws every emitter as instanced,
-// camera-facing (or velocity-stretched) soft quads, after the fog, each hazed
-// by its own distance.
+// The particles move, are sorted and drawn on the GPU with those of effect
+// files (EffectSprites.hpp: EffectSpritePass draws both). For anything made of
+// more than one stream use an effect file (docs/31-effect-files.md);
+// effectOf() turns an emitter into one.
 // =============================================================================
 
-#include "vfx/InstancedDraw.hpp"
-
+#include <ve/assets/DataAsset.hpp>
 #include <ve/gfx/Pipeline.hpp>
-#include <ve/gfx/Resources.hpp>
-#include <ve/render/RenderGraph.hpp>
 #include <ve/scene/GameObject.hpp>
 
 #include <glm/glm.hpp>
 
-#include <array>
 #include <memory>
-#include <random>
 #include <vector>
 
 namespace ve {
@@ -34,10 +29,12 @@ class Texture;
 
 namespace vfx {
 
+struct SpriteEmitter;
+
 /// How an emitter spawns, moves and draws its particles.
 struct ParticleSettings {
     float rate = 20.0f;               ///< particles per second while emitting
-    uint32_t maxParticles = 512;      ///< Alive at once; spawning pauses at the limit.
+    uint32_t maxParticles = 512;      ///< Alive at once (up to 65,536); spawning pauses at the limit. Changing it removes those there are.
     float lifetimeMin = 1.0f;         ///< Shortest life (s).
     float lifetimeMax = 2.0f;         ///< Longest life (s).
     /// Spawn volume (local space of the emitter): a box, plus a random point in a sphere.
@@ -48,13 +45,12 @@ struct ParticleSettings {
     glm::vec3 velocityRandom{0.2f};   ///< See velocity.
     glm::vec3 gravity{0.0f};          ///< acceleration (m/s^2)
     float drag = 0.0f;                ///< velocity damping per second
-    float windInfluence = 0.0f;       ///< 0..1, pushes along globalParams[SlotWind]
-    /// Collision: each particle casts one physics ray along its initial motion
-    /// when it spawns and dies where that ray hits (roofs stop rain). Cheap and
-    /// exact for straight-falling particles; gravity curves aren't followed.
+    /// 0..1, pushes along globalParams[SlotWind]: with drag they are drawn into the wind, without it they fly along from birth.
+    float windInfluence = 0.0f;
+    /// They die where they hit something: what the camera sees, and where it can't tell, the highest thing in their
+    /// column (roofs stop rain; RendererSettings::skyVisibility).
     bool collide = false;
-    float collisionDistance = 40.0f;  ///< ray length (m)
-    float sizeStart = 0.2f;           ///< Size (m) when born...
+    float sizeStart = 0.2f;           ///< Size (m, half the width) when born...
     float sizeEnd = 0.5f;             ///< ...and when it dies.
     float sizeRandom = 0.3f;          ///< +-fraction
     /// Colour over life: start -> mid (at midPoint) -> end. RGB can exceed 1 (HDR).
@@ -74,88 +70,43 @@ struct ParticleSettings {
     float prewarm = 0.0f; ///< Seconds the emitter has been running when the scene starts (a chimney's smoke already stands there).
 };
 
-/// Spawns and simulates CPU particles from its object (ParticlePass draws them).
+/// A stream of particles from its object. EffectSpritePass draws them; without it there are none to see.
 class ParticleEmitter : public ve::Component {
 public:
-    /// Wind drift applied on top of particle velocities (drag-free particles), m/s.
-    const glm::vec3& drift() const { return m_drift; }
-
-    /// One live particle.
-    struct Particle {
-        glm::vec3 position; ///< World position.
-        glm::vec3 velocity; ///< m/s.
-        float age;          ///< Seconds since born.
-        float lifetime;     ///< Seconds it lives.
-        float sizeScale;    ///< Random size multiplier.
-        float rotation;     ///< Billboard rotation (radians).
-        float spin;         ///< Rotation speed (radians/s).
-        float killY; ///< collide: dies below this height (-inf = no hit)
-    };
-
     ParticleSettings settings;  ///< Change any time.
     bool emitting = true;       ///< Spawn at `rate` (false: live particles finish their lives).
 
     /// Spawns `count` particles at once (sparks, a puff).
     void burst(uint32_t count);
     /// Removes every live particle.
-    void clear() { m_particles.clear(); }
-    /// The live particles.
-    const std::vector<Particle>& particles() const { return m_particles; }
+    void clear();
+    /// How many particles live now, in view or not.
+    uint32_t alive() const;
+
+    /// Keeps it going while the editor has the game paused. Engine internal.
+    /// @param dt real seconds since the last frame
+    void previewInEditor(float dt) { update(dt); }
+    /// Hides or shows its particles: they wait where they are. Engine internal (an inactive object's are hidden).
+    void show(bool shown);
 
     void update(float dt) override;
 
 private:
-    void spawn();
     void step(float dt);
-    float rand01() { return m_dist(m_rng); }
+    bool ready();
+    void give(float dt, uint32_t births, bool scattered);
 
-    std::vector<Particle> m_particles;
-    glm::vec3 m_drift{0.0f};
+    std::shared_ptr<SpriteEmitter> m_sprites; ///< its share of the pool; null: nothing lives, or there is no pool
+    std::vector<double> m_dies; ///< when the particle at each place dies (m_time)
+    uint32_t m_born = 0;        ///< how many were ever born, since m_sprites was made
+    uint32_t m_seed = 0;
+    double m_time = 0.0, m_last = 0.0; ///< seconds it has run; when the last one is dead
     float m_accumulator = 0.0f;
     bool m_warm = false; // (prewarm has run)
-    std::mt19937 m_rng{std::random_device{}()};
-    std::uniform_real_distribution<float> m_dist{0.0f, 1.0f};
 };
 
-/// Draws every ParticleEmitter as instanced soft billboards (transparent stage).
-class ParticlePass : public ve::RenderPass {
-public:
-    ParticlePass();
-    ~ParticlePass() override;
-
-    void setup(ve::RenderGraph& graph) override;
-    void prepare(ve::FrameData& frame) override;
-    void declare(ve::PassBuilder& builder) override;
-    void execute(ve::RenderContext& ctx) override;
-    void onGui() override;
-
-    /// Built-in sprites, also handy for your own emitters.
-    std::shared_ptr<ve::Texture> softSprite;
-    std::shared_ptr<ve::Texture> smokeSprite; ///< A soft, noisy puff.
-
-    static constexpr uint32_t kMaxInstances = 32768; ///< Particles drawn per frame at most (all emitters).
-
-private:
-    struct Instance {
-        glm::vec4 posSize;
-        glm::vec4 color;
-        glm::vec4 velRot;
-    };
-    struct Draw {
-        uint32_t first, count;
-        bool additive;
-        uint32_t texture, flags;
-        float stretch, softness;
-    };
-
-    FrameBuffers m_instances; ///< per frame in flight
-    std::vector<Draw> m_draws;
-    std::vector<uint32_t> m_order;
-    std::vector<float> m_distance; ///< squared camera distance per particle (sort keys)
-    VkPipeline m_alpha = VK_NULL_HANDLE;
-    VkPipeline m_additive = VK_NULL_HANDLE;
-    uint32_t m_slot = 0;
-    uint32_t m_lastCount = 0;
-};
+/// An emitter as the content of an effect file (docs/31-effect-files.md), to go on from in the effects editor. A
+/// Sprites layer throws in a cone where an emitter throws in a box, so the directions are nearly the same, not exactly.
+ve::Json effectOf(const ParticleEmitter& emitter);
 
 } // namespace vfx

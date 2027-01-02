@@ -14,9 +14,17 @@
 //       t.onChanged([](Torch& torch) { torch.rebuild(); });   // after an edit or load
 //   }
 //
-// Supported field types: bool, int, uint32_t, float, glm::vec2/3/4, std::string,
+// Supported field types: bool, int, uint32_t, float, glm::vec2/3/4, std::string, ve::Curve, ve::Gradient,
 // enums (enumField), std::shared_ptr<AudioClip> (stored as its path). Anything
 // else: t.property(name, kind, getter, setter) with JSON get/set functions.
+//
+// A plain struct can be a kind of asset file (AssetData.hpp):
+//
+//   VE_REGISTER_TYPE(Weapon, "Weapon")
+//   {
+//       t.category("Gameplay").asset({.extension = ".weapon"});
+//       t.field("damage", &Weapon::damage).range(0.0f, 500.0f);
+//   }
 //
 // Types must be default constructible to be created by the editor or a scene
 // file (otherwise they're inspect-only). Engine types are registered by
@@ -24,6 +32,7 @@
 // calls them all at startup).
 // =============================================================================
 
+#include "ve/core/Curve.hpp"
 #include "ve/scene/FieldList.hpp"
 
 #include <glm/glm.hpp>
@@ -48,8 +57,9 @@ class Scene;
 
 using Json = nlohmann::json;
 
-/// Asset: a path string (assetFilter lists extensions). Json: anything else, edited as JSON text.
-enum class FieldKind { Bool, Int, Float, Vec2, Vec3, Vec4, Color3, Color4, String, Enum, Asset, Json };
+/// Asset: a path string (assetFilter lists extensions). Curve, Gradient: ve::Curve and ve::Gradient (a curve's range is
+/// that of its values). Json: anything else, edited as JSON text.
+enum class FieldKind { Bool, Int, Float, Vec2, Vec3, Vec4, Color3, Color4, String, Enum, Asset, Curve, Gradient, Json };
 
 /// One reflected field of a type: how to read, write and edit it (scene files, the inspector).
 struct FieldInfo {
@@ -70,8 +80,22 @@ struct FieldInfo {
     bool otherNames = false; ///< A name that isn't among the choices may be typed too.
     std::string tooltip;  ///< Shown when hovering the field in the inspector.
     std::string header;   ///< The inspector starts a group with this heading before the field ("" = none).
+    bool fromTo = false;  ///< A vec2 that is a range: its numbers are called "from" and "to", not X and Y.
     bool readOnly = false;  ///< Shown in the inspector but not editable.
     bool hidden = false; ///< saved and loaded, not shown in the inspector (e.g. bulk data)
+};
+
+/// What makes a type a kind of asset file (TypeBuilder::asset): the editor lists, makes and edits files of it.
+struct AssetTypeInfo {
+    std::string extension; ///< What its files end in, ".weapon" ("" = the type is no kind of file).
+    std::string title;     ///< What one is called, "Weapon" ("" = the type's name).
+    std::string folder;    ///< Where the editor suggests to make new ones, "weapons" ("" = the extension and an "s").
+    std::string badge;     ///< Three letters for its tiles, "WPN" ("" = the extension's first three).
+    glm::vec3 color{0.69f, 0.60f, 0.85f}; ///< Of its tiles (as on the screen, 0..1).
+    std::string about;     ///< A line over its values about what such a file is for ("" = none).
+    /// The component that uses such a file ("" = none): dragged into the editor's view, the file makes an object with one.
+    std::string component;
+    std::string field;     ///< That component's field for the file's path.
 };
 
 /// A reflected type: its name, how to create it, and its fields (TypeRegistry).
@@ -84,6 +108,10 @@ struct TypeInfo {
     /// TerrainBiome: described for asset files and the editor, never spawned.
     bool isData = false;
     bool creatable = false; ///< default constructible
+    AssetTypeInfo asset;    ///< Set if files hold one each (`asset.extension` isn't empty).
+    std::function<std::shared_ptr<void>()> make; ///< A new one with its defaults (data structs; else empty).
+    std::type_index base = typeid(void);         ///< The class it is one kind of (TypeBuilder::kindOf), void = none.
+    std::function<void*(void*)> toBase;          ///< An instance as a pointer to `base` (TypeRegistry::makeKind uses it).
     /// Not empty: only code makes these, not scene files or menus; what to use
     /// instead (TypeBuilder::codeOnly). A scene that has one keeps its data.
     std::string codeOnly;
@@ -129,6 +157,8 @@ public:
     }
     /// Hover text for the field in the inspector.
     FieldRef& tooltip(std::string t) { f().tooltip = std::move(t); return *this; }
+    /// Marks a vec2 as a range: the smallest and the largest value.
+    FieldRef& fromTo() { f().fromTo = true; return *this; }
     /// Starts a group of fields in the inspector: a heading above this one.
     FieldRef& header(std::string text) { f().header = std::move(text); return *this; }
     /// Marks a string field as an asset path; `extensions` filters the picker, e.g. ".png .jpg".
@@ -159,6 +189,15 @@ public:
     FieldRef& texts(std::string separators, char between, std::string valueName)
     {
         f().list = {.separators = std::move(separators), .value = FieldList::Value::Text, .between = between, .valueName = std::move(valueName)};
+        return *this;
+    }
+    /// Marks a string field as names with a range each, which holds or must not:
+    /// "moisture:0.5..1, !slope:0.3..1~0.1" (FieldRange). With .choices(), whose
+    /// FieldChoice::min, max and unit say what the numbers can be.
+    /// @param valueName what the ranges together mean, for people ("all must hold")
+    FieldRef& ranges(std::string valueName)
+    {
+        f().list = {.separators = ",", .value = FieldList::Value::Range, .valueName = std::move(valueName)};
         return *this;
     }
     /// Has the string, or each item of a list, chosen from these names. Without a parameter `fn`
@@ -194,6 +233,11 @@ private:
 namespace detail {
 std::shared_ptr<AudioClip> loadAudioClip(const std::string& path);
 std::string audioClipPath(const std::shared_ptr<AudioClip>& clip);
+/// Curves and gradients as in files; what can't be read leaves them as they are.
+Json toJson(const Curve& curve);
+Json toJson(const Gradient& gradient);
+void fromJson(const Json& j, Curve& curve);
+void fromJson(const Json& j, Gradient& gradient);
 
 template <class V>
 Json vecToJson(const V& v)
@@ -238,6 +282,31 @@ public:
         return *this;
     }
 
+    /// Makes T a kind of asset file: the editor lists such files, makes them (Assets > New, under
+    /// category()) and edits their fields; code reads them with assetData<T>() (AssetData.hpp).
+    /// For plain structs: `t.category("Gameplay").asset({.extension = ".weapon", .title = "Weapon"});`
+    TypeBuilder& asset(AssetTypeInfo info)
+    {
+        if (info.title.empty()) info.title = m_info.name;
+        const std::string stem = info.extension.empty() ? std::string() : info.extension.substr(1);
+        if (info.folder.empty()) info.folder = stem + "s";
+        if (info.badge.empty())
+            for (const char c : stem.substr(0, 3)) info.badge += char(std::toupper(static_cast<unsigned char>(c)));
+        m_info.asset = std::move(info);
+        return *this;
+    }
+
+    /// Makes T one of the kinds of Base, an abstract class for things that code it doesn't know can add to
+    /// (the layers of an effect): TypeRegistry::kindsOf<Base>() lists them, makeKind<Base>() makes one.
+    template <class Base>
+    TypeBuilder& kindOf()
+    {
+        static_assert(std::is_base_of_v<Base, T>, "kindOf(): T has to derive from Base");
+        m_info.base = typeid(Base);
+        m_info.toBase = [](void* o) -> void* { return static_cast<Base*>(static_cast<T*>(o)); };
+        return *this;
+    }
+
     /// `member` may belong to T or to a base of T (shared settings structs).
     template <class M, class C>
     FieldRef field(const char* name, M C::*member)
@@ -271,6 +340,10 @@ public:
             fi.address = addr;
             fi.get = [ref](const void* o) { return detail::vecToJson(ref(o)); };
             fi.set = [mut](void* o, const Json& j) { mut(o) = detail::vecFromJson(j, mut(o)); };
+        } else if constexpr (std::is_same_v<M, Curve> || std::is_same_v<M, Gradient>) {
+            fi.kind = std::is_same_v<M, Curve> ? FieldKind::Curve : FieldKind::Gradient;
+            fi.get = [ref](const void* o) { return detail::toJson(ref(o)); };
+            fi.set = [mut](void* o, const Json& j) { detail::fromJson(j, mut(o)); };
         } else if constexpr (std::is_same_v<M, std::shared_ptr<AudioClip>>) {
             fi.kind = FieldKind::Asset;
             fi.assetFilter = ".wav .ogg .mp3 .flac";
@@ -379,12 +452,37 @@ public:
     /// @return its number, for removeModule()
     int beginModule();
     /// Ends beginModule().
-    void endModule() { m_module = 0; }
+    void endModule()
+    {
+        m_module = 0;
+        ++m_version;
+    }
+    /// Another number after game code was loaded or removed: whoever keeps objects made by make() makes them anew then.
+    uint32_t version() const { return m_version; }
     /// Forgets a module's types; ones they had replaced by name are found again.
     /// TypeInfo pointers to them stay valid but no lookup returns them.
     void removeModule(int module);
     /// Every registered Component type (components = true) or GameObject / data type (false).
     std::vector<const TypeInfo*> all(bool components);
+    /// Every kind of `Base` (TypeBuilder::kindOf), sorted by category and name. Main thread only.
+    template <class Base>
+    std::vector<const TypeInfo*> kindsOf() { return kindsOf(std::type_index(typeid(Base))); }
+    std::vector<const TypeInfo*> kindsOf(std::type_index base); ///< The same, for a base known at run time.
+    /// A new one of a kind of `Base`.
+    /// @param name its registered name
+    /// @return null if there is no such kind
+    template <class Base>
+    std::shared_ptr<Base> makeKind(const std::string& name)
+    {
+        const TypeInfo* type = find(name);
+        if (!type || !type->make || type->base != std::type_index(typeid(Base))) return nullptr;
+        const std::shared_ptr<void> object = type->make();
+        return std::shared_ptr<Base>(object, static_cast<Base*>(type->toBase(object.get())));
+    }
+    /// Every type that is a kind of asset file (TypeBuilder::asset), sorted by category and title. Main thread only.
+    std::vector<const TypeInfo*> assetTypes();
+    /// The type of an asset file, by its extension ("weapons/bow.weapon"), or null. Main thread only.
+    const TypeInfo* ofAsset(const std::string& path);
 
 private:
     struct Entry {
@@ -397,6 +495,7 @@ private:
     std::unordered_map<std::string, Entry*> m_byName;
     std::unordered_map<std::type_index, Entry*> m_byType;
     std::vector<std::unique_ptr<Entry>> m_removed; ///< removeModule: kept, others may hold a TypeInfo*
+    uint32_t m_version = 0; ///< version()
     int m_module = 0, m_modules = 0; ///< the open module (0 = none), how many there were
 };
 
@@ -447,6 +546,8 @@ void TypeRegistry::add(const std::string& name, void (*build)(TypeBuilder<T>&))
             e->info.addTo = [](GameObject& go) -> Component* { return &go.addComponent<T>(); };
         } else if constexpr (std::is_base_of_v<GameObject, T>) {
             e->info.spawn = [](Scene& s) -> GameObject* { return &s.spawn<T>(); };
+        } else {
+            e->info.make = [] { return std::shared_ptr<void>(std::make_shared<T>()); };
         }
     }
     e->build = [build](TypeInfo& info) {

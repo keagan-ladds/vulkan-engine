@@ -15,6 +15,7 @@
 #include "Player.hpp"
 #include "Vehicles.hpp"
 #include "Harvest.hpp"
+#include "HeatHaze.hpp"
 #include "Hud.hpp"
 #include "Inventory.hpp"
 #include "MainMenu.hpp"
@@ -23,8 +24,10 @@
 #include "Props.hpp"
 #include "RiverLife.hpp"
 #include "SavannaLayout.hpp"
+#include "ShockWave.hpp"
 #include "Stress.hpp"
 #include "Vegetation.hpp"
+#include "Wildfire.hpp"
 #include "ai/Director.hpp"
 #include "ai/Trace.hpp"
 
@@ -378,12 +381,12 @@ public:
             if (hide.find("foliage") != std::string::npos)
                 scene().forEachActive<ve::Terrain>([](ve::Terrain& t) { // (it grows what its biomes list)
                     for (ve::TerrainBiome& b : t.biomes) b.foliage.clear();
-                    for (ve::TerrainSubBiome& s : t.subBiomes) s.extraFoliage.clear();
+                    for (ve::TerrainSubBiome& s : t.subBiomes) s.foliage.clear();
                 });
             if (hide.find("grass") != std::string::npos)
                 scene().forEachActive<ve::Terrain>([](ve::Terrain& t) {
                     for (ve::TerrainBiome& b : t.biomes) b.grass.clear();
-                    for (ve::TerrainSubBiome& s : t.subBiomes) s.extraGrass.clear();
+                    for (ve::TerrainSubBiome& s : t.subBiomes) s.grass.clear();
                 });
             if (hide.find("water") != std::string::npos) {
                 if (ve::GameObject* w = scene().find("Water")) w->setActive(false);
@@ -614,6 +617,8 @@ void buildEffects(ve::Engine& engine)
     // Tune it in F1 > Render passes > Color grading; SAVANNA_GRADE=0 shows the composite's plain ACES instead.
     auto& grading = pass(std::type_identity<vfx::ColorGradingPass>{});
     grading.enabled = ve::env::flag("SAVANNA_GRADE", true);
+    pass(std::type_identity<HeatHazePass>{});  // (what the "Heat haze" layer of effect files draws)
+    pass(std::type_identity<ShockWavePass>{}); // (what the "Shock wave" layer of effect files draws)
 }
 
 } // namespace savanna
@@ -753,6 +758,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     scene.spawn<InventoryScreen>(); // Tab / I (Inventory.hpp)
     scene.spawn<Multiplayer>();     // avatars, the host's world for joiners (Multiplayer.hpp)
     scene.spawn<Regrowth>(); // berry bushes grow back (Harvest.hpp)
+    scene.spawn<Wildfire>(); // grass that burns (Wildfire.hpp)
     scene.spawn<DriftingBarrels>(); // barrels floating down the Swamp river (RiverLife.hpp)
     if (const auto wader = ve::env::get("SAVANNA_WADER")) { // x,z: a disturber walking circles there (RiverLife.hpp)
         glm::vec2 c(0.0f);

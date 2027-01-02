@@ -8,8 +8,6 @@
   "windSway": 0.0,
   "windBranch": 0.0,
   "windFlutter": 0.0,
-  "impostor": false,
-  "meshLevels": 3,
   "seed": 4202,
   "clusterFrequency": 0.006,
   "spacing": 1.6,
@@ -19,11 +17,6 @@
   "maxScale": 2.0,
   "sink": 0.015,
   "collision": "None",
-  "lodThresholds": [
-    0.05,
-    0.02,
-    0.002
-  ],
   "viewDistance": 60,
   "castShadows": false,
   "mesh": "models/savanna/rock_stones.gltf",

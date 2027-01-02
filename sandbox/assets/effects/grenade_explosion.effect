@@ -1,0 +1,495 @@
+{
+  "controls": [
+    {
+      "fields": [
+        "Dust ring.burst"
+      ],
+      "max": 2.0,
+      "min": 0.0,
+      "name": "dust",
+      "value": 1.0
+    },
+    {
+      "fields": [
+        "Burst.brightness",
+        "Flash.brightness"
+      ],
+      "max": 2.0,
+      "min": 0.0,
+      "name": "heat",
+      "value": 1.0
+    }
+  ],
+  "duration": 5,
+  "layers": [
+    {
+      "enabled": true,
+      "fields": {
+        "brightness": 10,
+        "burnRate": 11,
+        "color": [
+          0.19,
+          0.17,
+          0.15
+        ],
+        "cooling": 2.2,
+        "flameHeat": 0.9,
+        "fuel": 0.6,
+        "height": 11,
+        "lasts": 4.5,
+        "offset": [
+          0,
+          0.5,
+          0
+        ],
+        "outwards": 17,
+        "rise": 2.5,
+        "shape": "Ball",
+        "smoke": 1.2,
+        "smokeFade": 0.3,
+        "soot": 0.9,
+        "sourceSize": [
+          1.9,
+          1.3,
+          1.9
+        ],
+        "swell": 4,
+        "thickness": 5,
+        "upwards": 8,
+        "width": 11
+      },
+      "length": 0.05,
+      "modules": [],
+      "name": "Burst",
+      "start": 0,
+      "type": "Volume"
+    },
+    {
+      "fields": {
+        "clips": "audio/sfx/sfx-grenade-explosion.mp3",
+        "distance": [
+          25.0,
+          250.0
+        ],
+        "volume": 1.5
+      },
+      "length": 1.0,
+      "name": "Sound",
+      "start": 0.0,
+      "type": "Sound"
+    },
+    {
+      "enabled": true,
+      "fields": {
+        "bend": 0.9,
+        "brightness": 0.5,
+        "radius": 14.0,
+        "thickness": 1.6
+      },
+      "length": 0.4,
+      "modules": [],
+      "name": "Shock wave",
+      "start": 0.0,
+      "type": "Shock wave"
+    },
+    {
+      "enabled": true,
+      "fields": {
+        "brightness": 130,
+        "brightnessOverTime": [
+          [
+            0,
+            1
+          ],
+          [
+            0.2,
+            0.6
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "color": [
+          [
+            0,
+            1,
+            0.8,
+            0.5,
+            1
+          ],
+          [
+            0.3,
+            1,
+            0.5,
+            0.18,
+            1
+          ],
+          [
+            1,
+            1,
+            0.3,
+            0.08,
+            1
+          ]
+        ],
+        "offset": [
+          0,
+          1.5,
+          0
+        ],
+        "range": 26
+      },
+      "length": 0.5,
+      "modules": [],
+      "name": "Flash",
+      "start": 0,
+      "type": "Light"
+    },
+    {
+      "enabled": true,
+      "fields": {
+        "burst": 120,
+        "color": [
+          [
+            0,
+            30,
+            16,
+            6,
+            1
+          ],
+          [
+            0.4,
+            14,
+            4.5,
+            0.9,
+            1
+          ],
+          [
+            1,
+            2,
+            0.25,
+            0.03,
+            0
+          ]
+        ],
+        "drag": 0.8,
+        "facing": "Motion",
+        "life": [
+          0.3,
+          1.1
+        ],
+        "look": "Glow",
+        "offset": [
+          0,
+          0.2,
+          0
+        ],
+        "picture": "Spark",
+        "shape": "Ball",
+        "shapeSize": [
+          0.5,
+          0.3,
+          0.5
+        ],
+        "size": [
+          0.02,
+          0.05
+        ],
+        "speed": [
+          10,
+          34
+        ],
+        "spread": 85,
+        "stretch": 0.03,
+        "weight": 1
+      },
+      "length": 0,
+      "modules": [
+        {
+          "enabled": true,
+          "fields": {
+            "bounce": 0.35,
+            "friction": 0.3,
+            "hit": "Bounce"
+          },
+          "type": "Collision"
+        }
+      ],
+      "name": "Sparks",
+      "start": 0,
+      "type": "Sprites"
+    },
+    {
+      "enabled": true,
+      "fields": {
+        "area": [
+          0.6,
+          0.2,
+          0.6
+        ],
+        "burst": 26,
+        "castShadows": false,
+        "color": [
+          0.15,
+          0.12,
+          0.09
+        ],
+        "drag": 0.15,
+        "life": [
+          3.5,
+          5
+        ],
+        "outwards": 0.3,
+        "shape": "Chunk",
+        "size": [
+          0.03,
+          0.13
+        ],
+        "speed": [
+          6,
+          16
+        ],
+        "spread": 60
+      },
+      "length": 0,
+      "modules": [],
+      "name": "Earth",
+      "start": 0,
+      "type": "Debris"
+    },
+    {
+      "enabled": true,
+      "fields": {
+        "color": [
+          [
+            0,
+            0.12,
+            0.1,
+            0.08,
+            0.75
+          ],
+          [
+            0.35,
+            0.19,
+            0.165,
+            0.14,
+            0.45
+          ],
+          [
+            1,
+            0.27,
+            0.25,
+            0.22,
+            0
+          ]
+        ],
+        "count": 15,
+        "direction": [
+          0,
+          1,
+          0
+        ],
+        "drag": 1.2,
+        "drift": 0.35,
+        "flight": [
+          0.4,
+          1.0
+        ],
+        "flightDrag": 0.9,
+        "inherit": 0.04,
+        "life": [
+          1.3,
+          2.6
+        ],
+        "look": "Lit",
+        "offset": [
+          0,
+          0.2,
+          0
+        ],
+        "picture": "Smoke",
+        "rate": 110,
+        "ribbon": false,
+        "rise": 0.25,
+        "seeThrough": 0.5,
+        "size": [
+          0.34,
+          0.62
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.55
+          ],
+          [
+            0.12,
+            1
+          ],
+          [
+            1,
+            2.6
+          ]
+        ],
+        "softness": 0.3,
+        "speed": [
+          11,
+          24
+        ],
+        "spread": 72,
+        "weight": 1
+      },
+      "length": 0,
+      "modules": [
+        {
+          "enabled": true,
+          "fields": {
+            "amount": 0.3,
+            "grip": 0.3
+          },
+          "type": "Wind"
+        }
+      ],
+      "name": "Streamers",
+      "start": 0.0,
+      "type": "Trail"
+    },
+    {
+      "enabled": true,
+      "fields": {
+        "burst": 46,
+        "color": [
+          [
+            0,
+            0.34,
+            0.29,
+            0.23,
+            0
+          ],
+          [
+            0.06,
+            0.34,
+            0.29,
+            0.23,
+            0.5
+          ],
+          [
+            1,
+            0.36,
+            0.32,
+            0.27,
+            0
+          ]
+        ],
+        "direction": [
+          0,
+          1,
+          0
+        ],
+        "drag": 2.4,
+        "hollow": true,
+        "life": [
+          1.6,
+          3.4
+        ],
+        "look": "Lit",
+        "offset": [
+          0,
+          0.25,
+          0
+        ],
+        "outwards": 0.93,
+        "picture": "Smoke",
+        "seeThrough": 0.6,
+        "shape": "Disc",
+        "shapeSize": [
+          1.2,
+          0.3,
+          1.2
+        ],
+        "size": [
+          0.9,
+          1.8
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.3
+          ],
+          [
+            0.2,
+            1
+          ],
+          [
+            1,
+            1.9
+          ]
+        ],
+        "softness": 0.5,
+        "speed": [
+          5,
+          11
+        ],
+        "spin": 25,
+        "spread": 20,
+        "weight": -0.01
+      },
+      "length": 0,
+      "modules": [
+        {
+          "enabled": true,
+          "fields": {
+            "amount": 0.25,
+            "grip": 0.25
+          },
+          "type": "Wind"
+        }
+      ],
+      "name": "Dust ring",
+      "start": 0.02,
+      "type": "Sprites"
+    },
+    {
+      "enabled": true,
+      "fields": {
+        "color": [
+          [
+            0,
+            0.015,
+            0.013,
+            0.012,
+            0.95
+          ]
+        ],
+        "distance": 3,
+        "picture": "Burn",
+        "size": [
+          2.2,
+          2.8
+        ],
+        "stays": 90
+      },
+      "length": 0,
+      "modules": [],
+      "name": "Scorch",
+      "start": 0.03,
+      "type": "Mark"
+    },
+    {
+      "enabled": true,
+      "fields": {
+        "distance": [
+          4,
+          45
+        ],
+        "strength": 1.0
+      },
+      "length": 0.6,
+      "modules": [],
+      "name": "Shake",
+      "start": 0,
+      "type": "Shake"
+    }
+  ],
+  "loop": false
+}

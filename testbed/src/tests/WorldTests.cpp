@@ -182,6 +182,183 @@ class Road : public Test {
 };
 TB_TEST(Road, "world.road", "TerrainSpline: a road is level across and painted; moving a point re-shapes the land around it");
 
+/// Roads across rivers, deep and shallow, one following the ground and one on its own height: the channel stays as
+/// deep as the river dug it, the banks stay above the water, and the road comes down to it gently.
+class Ford : public Test {
+    ve::Terrain* m_terrain = nullptr;
+    struct Crossing {
+        float z, width, depth;
+    };
+    static constexpr Crossing kRivers[] = {{-70.0f, 12.0f, 1.6f}, {0.0f, 5.0f, 0.6f}, {70.0f, 7.0f, 0.25f}};
+    static constexpr float kRoads[] = {-50.0f, 50.0f};
+    struct Bare {
+        float height, surface; ///< of the ground, and of the water there or nearest
+        bool wet;
+    };
+    std::vector<Bare> m_bare; ///< the land without roads, by sample()
+
+    template <class F>
+    void sample(F&& f) const
+    {
+        size_t i = 0;
+        for (const Crossing& c : kRivers)
+            for (float x : kRoads)
+                for (float dz = -14.0f; dz <= 14.0f; dz += 1.0f)
+                    for (float dx = -9.0f; dx <= 9.0f; dx += 1.0f) f(i++, c, glm::vec2(x + dx, c.z + dz), dx, dz);
+    }
+    void setup(Context& ctx) override
+    {
+        m_terrain = &land(ctx, 6.0f);
+        for (const Crossing& c : kRivers) {
+            auto& river = ctx.spawn<ve::River>();
+            river.width = c.width;
+            river.depth = c.depth;
+            river.edgeNoise = 0.0f;
+            river.addComponent<ve::Spline>().setPoints({{{-120.0f, 0.0f, c.z}}, {{0.0f, 0.0f, c.z + 2.0f}}, {{120.0f, 0.0f, c.z}}});
+        }
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.frame() < 5 || m_terrain->version() == 0) return;
+        if (m_bare.empty()) {
+            sample([&](size_t, const Crossing&, glm::vec2 p, float, float) {
+                const ve::WaterSample w = m_terrain->water(p.x, p.y);
+                m_bare.push_back({m_terrain->height(p.x, p.y), w.surface, w.wet});
+            });
+            for (float x : kRoads) {
+                auto& road = ctx.spawn<ve::TerrainSpline>();
+                road.width = 6.0f;
+                road.followGround = x < 0.0f;
+                road.addComponent<ve::Spline>().setPoints({{{x, kBase + 3.0f, -110.0f}}, {{x, kBase + 3.0f, 0.0f}}, {{x, kBase + 3.0f, 110.0f}}});
+            }
+            m_version = m_terrain->version();
+            return;
+        }
+        if (m_terrain->version() == m_version) return;
+        float dammed[3] = {}, spilt = 0.0f, step = 0.0f;
+        sample([&](size_t i, const Crossing& c, glm::vec2 p, float dx, float dz) {
+            const size_t river = size_t(&c - kRivers);
+            const float h = m_terrain->height(p.x, p.y);
+            const Bare& bare = m_bare[i];
+            if (bare.wet && std::abs(dz) < 0.5f * c.width - 1.0f) dammed[river] = std::max(dammed[river], h - bare.height);
+            else if (!bare.wet && std::abs(dz) < 0.5f * c.width + 4.0f) spilt = std::max(spilt, std::min(bare.surface, bare.height) - h);
+            if (std::abs(dx) < 2.0f) step = std::max(step, std::abs(m_terrain->height(p.x, p.y + 1.0f) - h));
+        });
+        for (size_t k = 0; k < 3; ++k)
+            ctx.check("a road doesn't dam a river " + fmt(kRivers[k].depth, 2) + " m deep", dammed[k] < 0.03f, "raises its bed by up to " + fmt(dammed[k], 2) + " m");
+        ctx.check("nor opens its banks", spilt < 0.05f, fmt(spilt, 2) + " m below the water");
+        ctx.check("it comes down to the water without a wall", step < 1.3f, fmt(step, 2) + " m in a metre");
+        ctx.pass();
+    }
+    uint64_t m_version = 0;
+};
+TB_TEST(Ford, "world.road_ford", "Roads across rivers of any depth leave the channel open and the banks closed");
+
+/// Areas of a biome: a circle and a corridor, over the land's own biomes and under a road.
+class BiomeMask : public Test {
+    ve::Terrain* m_terrain = nullptr;
+    ve::TerrainMask* m_circle = nullptr;
+    uint64_t m_version = 0;
+    int m_step = 0;
+    void setup(Context& ctx) override
+    {
+        m_terrain = &land(ctx, 0.0f);
+        ve::TerrainBiome sand;
+        sand.name = "Sand"; // (all over the land by its own rules)
+        sand.coverage = 1.0f;
+        sand.coverageFrequency = 0.0f;
+        m_terrain->biomes.push_back(sand);
+        auto& circle = ctx.spawn("Circle");
+        circle.transform().setPosition({-60.0f, kBase, 0.0f});
+        m_circle = &circle.addComponent<ve::TerrainMask>();
+        m_circle->biome = "Grass";
+        m_circle->radius = 20.0f;
+        auto& strip = ctx.spawn("Strip");
+        strip.addComponent<ve::Spline>().setPoints({{{20.0f, kBase, -80.0f}}, {{20.0f, kBase, 80.0f}}});
+        auto& corridor = strip.addComponent<ve::TerrainMask>();
+        corridor.biome = "Dirt";
+        corridor.strength = 0.5f;
+        corridor.width = 20.0f;
+    }
+    float at(const char* biome, float x, float z) const { return m_terrain->biomeWeight(biome, x, z); }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.frame() < 5 || m_terrain->version() == m_version) return;
+        if (m_step++ == 0) {
+            ctx.check("the land has its own biome", at("Sand", -100.0f, 60.0f) > 0.99f);
+            ctx.check("a circle lays an earlier one over it", at("Grass", -60.0f, 0.0f) > 0.99f && at("Grass", -35.0f, 0.0f) < 0.01f, fmt(at("Grass", -60.0f, 0.0f), 2));
+            ctx.check("a corridor half of another", std::abs(at("Dirt", 20.0f, 30.0f) - 0.5f) < 0.02f && std::abs(at("Sand", 20.0f, 30.0f) - 0.5f) < 0.02f, fmt(at("Dirt", 20.0f, 30.0f), 2));
+            m_version = m_terrain->version();
+            m_circle->transform().setPosition({-60.0f, kBase, 60.0f});
+            return;
+        }
+        ctx.check("it moves with its object", at("Grass", -60.0f, 60.0f) > 0.99f && at("Sand", -60.0f, 0.0f) > 0.99f);
+        ctx.pass();
+    }
+};
+TB_TEST(BiomeMask, "world.biome_mask", "TerrainMask: a circle and a corridor of a biome over the land's own");
+
+/// A road whose material takes on the colour of the two biomes it runs through.
+class RoadTint : public Test {
+    std::filesystem::path m_file = std::filesystem::temp_directory_path() / "ve_testbed_road.material";
+    ve::Terrain* m_terrain = nullptr;
+    ve::TerrainSpline* m_road = nullptr;
+    ~RoadTint() override
+    {
+        std::error_code ec;
+        std::filesystem::remove(m_file, ec);
+    }
+    void setup(Context& ctx) override
+    {
+        std::ofstream(m_file) << R"({"version": 1, "mode": "Ground", "baseColor": [0.4, 0.3, 0.2, 1.0], "vertexColorWeight": 1})";
+        m_terrain = &land(ctx, 0.0f);
+        ve::TerrainBiome red, dark;
+        red.name = "Red";
+        red.color = red.color2 = {0.6f, 0.3f, 0.1f};
+        red.coverage = 1.0f;
+        red.coverageFrequency = 0.0f;
+        dark.name = "Dark";
+        dark.color = dark.color2 = {0.1f, 0.15f, 0.05f};
+        dark.coverage = 0.0f;
+        m_terrain->biomes.push_back(red); // (all of the land, by its own rules)
+        m_terrain->biomes.push_back(dark);
+        auto& jungle = ctx.spawn("Jungle");
+        jungle.transform().setPosition({60.0f, kBase, 0.0f});
+        auto& mask = jungle.addComponent<ve::TerrainMask>();
+        mask.biome = "Dark";
+        mask.radius = 55.0f;
+        mask.falloff = 2.0f;
+        m_road = &ctx.spawn<ve::TerrainSpline>();
+        m_road->addComponent<ve::Spline>().setPoints({{{-90.0f, kBase, 0.0f}}, {{90.0f, kBase, 0.0f}}});
+        m_road->material = m_file.generic_string();
+        m_road->biome = "Dirt"; // (its own paint is not the land)
+        m_road->landTint = 1.0f;
+        m_road->markDirty();
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.frame() < 5 || !m_terrain->data()) return;
+        const glm::vec3 own(0.4f, 0.3f, 0.2f), red(0.6f, 0.3f, 0.1f), dark(0.1f, 0.15f, 0.05f);
+        auto at = [](const std::vector<glm::vec3>& t, float d) { return t[size_t(d / ve::TerrainSpline::kTintStep)]; };
+        auto near = [](glm::vec3 a, glm::vec3 b) { return glm::length(a - b) < 0.03f; };
+        const std::vector<glm::vec3> full = m_road->landTints();
+        if (!ctx.check("one every few metres", full.size() == 46, std::to_string(full.size()))) return ctx.fail("no tints");
+        ctx.check("all the way: the first biome's colour", near(at(full, 20.0f) * own, red), fmt((at(full, 20.0f) * own).x, 2));
+        ctx.check("and the second's further on", near(at(full, 150.0f) * own, dark), fmt((at(full, 150.0f) * own).x, 2));
+        float step = 0.0f;
+        for (size_t i = 1; i < full.size(); ++i) step = std::max(step, std::abs(full[i].x - full[i - 1].x));
+        ctx.check("without a hard edge between them", step < 0.45f, fmt(step, 2));
+        const std::string state = m_road->terrainState();
+        m_road->landTint = 0.5f;
+        ctx.check("half way: between its own and the land's", near(at(m_road->landTints(), 20.0f) * own, (own + red) * 0.5f));
+        m_road->landTint = 0.0f;
+        ctx.check("none: as the material is", m_road->landTints().empty());
+        ctx.check("the land isn't made again for it", m_road->terrainState() == state);
+        ctx.pass();
+    }
+};
+TB_TEST(RoadTint, "world.road_tint", "TerrainSpline::landTint: the road's material takes on the colour of the biomes it runs through");
+
 /// A river to the sea, a stream into it and a pool.
 class Rivers : public Test {
     ve::Terrain* m_terrain = nullptr;
@@ -834,6 +1011,13 @@ class EnvironmentMaps : public Test {
         const auto rules = ve::TerrainMapRule::parse("moisture:0.5..1~0.1, waterDistance:0..80, wetness:1..2", &error);
         ctx.check("rules: a range, its fade, an unknown name reported",
                   rules.size() == 2 && !error.empty() && rules[0].factor(0.7f) == 1.0f && rules[0].factor(0.3f) == 0.0f && rules[1].factor(200.0f) == 0.0f, error);
+        error.clear();
+        const auto turned = ve::TerrainMapRule::parse("!moisture:0.5..1~0.1, ! waterDepth:0.1..32, moisture:wet, slope", &error);
+        ctx.check("a rule turned round: nothing within, everything beyond its fade",
+                  turned.size() == 2 && turned[0].outside && turned[0].factor(0.7f) == 0.0f && turned[0].factor(0.3f) == 1.0f && std::abs(turned[0].factor(0.45f) - 0.5f) < 1e-4f && turned[1].outside &&
+                      turned[1].map == ve::TerrainMap::WaterDepth && error.find("moisture:wet") != std::string::npos && error.find("'slope'") != std::string::npos, error);
+        const auto range = ve::FieldRange::parse("80..0~20");
+        ctx.check("a range's text", range && *range == ve::FieldRange{0.0f, 80.0f, 20.0f} && range->text() == "0..80~20" && ve::FieldRange{0.25f, 1.0f}.text() == "0.25..1" && !ve::FieldRange::parse("80"));
         ctx.pass();
     }
 };

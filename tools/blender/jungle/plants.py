@@ -14,6 +14,7 @@ The Blender materials made here are for the look-dev renders (``lookdev.py``).
 Conventions: metres, Z up, the plant stands on the origin. Randomness is seeded: same seed, same plant.
 docs/20-jungle-foliage.md has the species list and why each is in it.
 """
+import json
 import math
 import os
 import random
@@ -29,9 +30,12 @@ sys.path.insert(0, os.path.join(HERE, "..", "homestead"))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "foliage"))
 sys.path.insert(0, HERE)
 
+import cards  # noqa: E402
 import leaves as lv  # noqa: E402
 
 UP = np.array([0.0, 0.0, 1.0])
+#: the jungle's sprites in its shared atlas, written by ``pack.py`` and committed (the plants need no textures to build)
+SHARED_INDEX = os.path.join(HERE, "sprites.json")
 
 
 # ------------------------------------------------------------------------------------------------- maths
@@ -77,7 +81,7 @@ class Mesh:
     its own.
     """
 
-    def __init__(self, lod=0, keep=1.0, grow=1.0):
+    def __init__(self, lod=0, keep=1.0, grow=1.0, level=None):
         self.v, self.uv, self.col, self.wind = [], [], [], []
         #: the branch something is being built on: ``f(point) -> (branch weight, phase)``, or None for the
         #: trunk and anything that only moves with the whole plant (see :meth:`shoot`)
@@ -89,6 +93,8 @@ class Mesh:
         #: level of detail being built: 0 = full, 1 and 2 = for distance. The builders read it: fewer leaves
         #: (``keep`` of them, each ``grow`` times larger to cover the same), fewer sides and rings, no thin stalks.
         self.lod, self.keep, self.grow = lod, keep, grow
+        #: what this level spends its triangles on (:class:`Level`), or None for the general rules of ``lod``
+        self.level = level
         self.leaves = 0     # leaves asked for so far (decides which ones a lower level keeps)
         #: the trunk to collide with and to leave as a stump: (radius m, bark group, bark tile m), or None
         self.trunk = None
@@ -195,11 +201,34 @@ _sprites = None
 
 
 def sprites():
-    """The sprite records of the leaf atlases (name -> atlas, uv rectangle, pivot, aspect, hub)."""
+    """The sprite records of the leaf atlases (name -> atlas, uv rectangle, pivot, aspect, hub).
+
+    The jungle's come from :data:`SHARED_INDEX`; :func:`use_raw_atlases` switches to the atlases of ``leaves.py``,
+    which is what every other plant set uses.
+    """
     global _sprites
     if _sprites is None:
-        _sprites = lv.load_index()
+        if lv.SET == "jungle" and os.path.exists(SHARED_INDEX):
+            with open(SHARED_INDEX) as f:
+                _sprites = json.load(f)["sprites"]
+        else:
+            _sprites = lv.load_index()
     return _sprites
+
+
+def use_raw_atlases():
+    """Builds from the atlases of ``leaves.py`` (what ``bake.py`` renders the sprays from), not the shared one."""
+    global _sprites
+    _sprites = lv.load_index()
+
+
+def uv_at(rec, a, b):
+    """The atlas coordinates (v up) of the point ``a`` across and ``b`` up a sprite, 0..1 each."""
+    if "map" in rec:    # in the shared atlas a sprite can be turned
+        u, v, au, av, bu, bv = rec["map"]
+        return (u + a * au + b * bu, v + a * av + b * bv)
+    u0, v0, u1, v1 = rec["uv"]
+    return (u0 + (u1 - u0) * a, v0 + (v1 - v0) * b)
 
 
 # --------------------------------------------------------------------------------------------- materials
@@ -221,10 +250,19 @@ TRANSLUCENCY = {"understory": 0.35, "canopy": 0.45, "palm": 0.35}
 #: the big understory leaves are thick and leathery, canopy leaves thin
 TRANSMIT_GAIN = {"understory": 1.7, "canopy": 2.0, "palm": 1.7}
 
-#: leaf group -> the atlas it reads, for a group with a material of its own on another's textures (``leaf_<key>``)
+#: leaf group -> the atlas it reads, for a group with a material of its own on another's textures (``leaf_<key>``).
 LEAF_ATLAS = {}
 
 _materials = {}
+
+
+def atlas_of(key):
+    """The atlas the leaf group ``leaf_<key>`` reads: the one ``pack.py`` made, for a set that has it.
+
+    The jungle's groups stay materials of their own on that one atlas: the game keeps the wind (how far a plant of
+    what height sways) in the material, so palms and knee-high herbs can't share one.
+    """
+    return "leaves" if "map" in next(iter(sprites().values())) else LEAF_ATLAS.get(key, key)
 
 
 def material_for(group):
@@ -250,7 +288,7 @@ def leaf_material(atlas):
 
     def tex(suffix, colorspace):
         node = g.node("ShaderNodeTexImage")
-        node.image = hs.load_image(os.path.join(lv.DEFAULT_OUT, f"{lv.SET}_{LEAF_ATLAS.get(atlas, atlas)}_{suffix}.png"), colorspace)
+        node.image = hs.load_image(os.path.join(lv.DEFAULT_OUT, f"{lv.SET}_{atlas_of(atlas)}_{suffix}.png"), colorspace)
         return node
 
     albedo = tex("albedo", "sRGB")
@@ -337,8 +375,8 @@ def blade(m, sprite, base, direction, up, length, group=None, segs=4, cols=2, dr
         return np.asarray(base, dtype=np.float64)
     if m.lod:
         length *= m.grow
+    if m.lod and not m.level:
         segs, cols = max(m.lod == 1 and 2 or 1, round(segs * (0.6 if m.lod == 1 else 0.35))), min(cols, 2)   # (a flat card stays flat)
-    u0, v0, u1, v1 = rec["uv"]
     pivot = rec["pivot"]
     half = 0.5 * length * rec["aspect"] * width_scale
     t = norm(np.asarray(direction, dtype=np.float64))
@@ -364,24 +402,45 @@ def blade(m, sprite, base, direction, up, length, group=None, segs=4, cols=2, dr
             s, n = rot(s, t, twist / segs), rot(n, t, twist / segs)
         p = p + t * step
         rows.append((pivot + (1.0 - pivot) * (k + 1) / segs, p.copy(), t, s, n))
+    tip = rows[-1][1]
+    left = right = None
+    if "profile" in rec:        # the card follows the leaf's outline
+        knots = [r[0] for r in rows]
+        if m.level:
+            cols = min(cols, m.level.cols)
+            if m.level.segs < len(rows) - 1:    # fewer rows on the same curve: the leaf stays where it was
+                knots = cards.best_knots(sprite, rec, m.level.segs)
+                rows = [_along(rows, v) for v in knots]
+        left, right = cards.outline(sprite, rec, knots)
     grid = []
     phase = (zlib.crc32(sprite.encode()) % 7) * 0.9    # (not hash(): that differs from run to run)
-    for (v, p, t, s, n) in rows:
+    for i, (v, p, t, s, n) in enumerate(rows):
         line = []
         for j in range(cols + 1):
-            x = j / cols * 2.0 - 1.0  # -1 .. 1 across
+            across = j / cols
+            if left:
+                across = 0.5 + (left[i] - 0.5) * (1.0 - 2.0 * across) if across < 0.5 else 0.5 + (right[i] - 0.5) * (2.0 * across - 1.0)
+            x = across * 2.0 - 1.0  # -1 .. 1 across
             a = abs(x)
             lift = a * math.sin(fold) - cup * a * a + wave * a * math.sin(v * 9.0 + phase + (1.5 if x > 0 else 0.0))
             pos = p + s * (x * half * math.cos(fold)) + n * (half * lift)
             # 0 where the stalk joins, 1 at the tip (the lobes behind the stalk count for less)
             out = (v - pivot) / max(1.0 - pivot, 1e-6) if v >= pivot else 0.6 * (pivot - v) / max(pivot, 1e-6)
             wind = (w0 + (1.0 - w0) * own * out ** 1.3, out ** 0.8 * (0.35 + 0.65 * a), wind_phase)
-            line.append(m.vert(pos, (u0 + (u1 - u0) * j / cols, v0 + (v1 - v0) * v), col, wind))
+            line.append(m.vert(pos, uv_at(rec, across, v), col, wind))
         grid.append(line)
     for r in range(len(grid) - 1):
         for j in range(cols):
             m.face(group, grid[r][j], grid[r][j + 1], grid[r + 1][j + 1], grid[r + 1][j])
-    return rows[-1][1]
+    return tip
+
+
+def _along(rows, v):
+    """The row (v, midrib point, tangent, side, normal) of a blade at ``v``, between the two rows it falls between."""
+    k = min(max(sum(r[0] <= v for r in rows) - 1, 0), len(rows) - 2)
+    a, b = rows[k], rows[k + 1]
+    f = min(1.0, max(0.0, (v - a[0]) / max(b[0] - a[0], 1e-9)))
+    return (v, a[1] + (b[1] - a[1]) * f, *(norm(a[i] + (b[i] - a[i]) * f) for i in (2, 3, 4)))
 
 
 def palmate(m, sprite, hub, normal, forward, size, group=None, droop=0.25, grid=3, col=(1.0, 1.0, 1.0)):
@@ -400,23 +459,35 @@ def palmate(m, sprite, hub, normal, forward, size, group=None, droop=0.25, grid=
     if m.lod:
         size *= m.grow
         grid = 2 if m.lod == 1 else 1
-    u0, v0, u1, v1 = rec["uv"]
     hx, hy = rec.get("hub", (0.5, 0.5))
     n = norm(np.asarray(normal, dtype=np.float64))
     f = norm(forward - n * float(np.dot(forward, n)))
     s = np.cross(f, n)
     w, h = size * rec["aspect"], size
     radius = 0.5 * max(w, h)
+
+    def at(a, b, sink=0.0):
+        x, y = (a - hx) * w, (b - hy) * h
+        r = math.hypot(x, y) / radius
+        out = min(1.0, r)
+        return m.vert(hub + s * x + f * y - n * (droop * radius * r * r * (1.0 - sink)), uv_at(rec, a, b), col,
+                      (w0 + (1.0 - w0) * own * out ** 1.3, out, wind_phase))
+
+    if m.level and "hull" in rec:       # a fan from the hub to a polygon round the leaf; four corners need no hub
+        corners = cards.polygon(sprite, rec, m.level.fan)
+        rim = [at(a, b, 0.0 if m.level.fan > 4 else 0.5) for a, b in corners]
+        if m.level.fan <= 4:
+            m.face(group, *rim)
+            return
+        middle = at(hx, hy)
+        for k in range(len(rim)):
+            m.face(group, middle, rim[k], rim[(k + 1) % len(rim)])
+        return
     idx = []
     for j in range(grid + 1):
         line = []
         for i in range(grid + 1):
-            a, b = i / grid, j / grid
-            x, y = (a - hx) * w, (b - hy) * h
-            r = math.hypot(x, y) / radius
-            pos = hub + s * x + f * y - n * (droop * radius * r * r)
-            out = min(1.0, r)
-            line.append(m.vert(pos, (u0 + (u1 - u0) * a, v0 + (v1 - v0) * b), col, (w0 + (1.0 - w0) * own * out ** 1.3, out, wind_phase)))
+            line.append(at(i / grid, j / grid))
         idx.append(line)
     for j in range(grid):
         for i in range(grid):
@@ -433,7 +504,19 @@ def tube(m, points, radii, group, sides=5, sprite=None, tile=1.0, col=(1.0, 1.0,
     """
     pts = [np.asarray(p, dtype=np.float64) for p in points]
     rec = sprites()[sprite] if sprite else None
-    if m.lod:
+    if m.level:
+        done = v_start + sum(float(np.linalg.norm(pts[i + 1] - pts[i])) for i in range(len(pts) - 1)) / tile
+        if max(radii) < (m.level.min_stalk if rec else m.level.min_wood) or (stalk_of_next_leaf and not m.leaf_coming()):
+            return done
+        most = m.level.stalk_segs if rec else m.level.wood_segs
+        if len(pts) - 1 > most:
+            keep_i = [round(k * (len(pts) - 1) / most) for k in range(most + 1)]
+            pts, radii = [pts[i] for i in keep_i], [radii[i] for i in keep_i]
+        if rec and m.level.ribbons:
+            _ribbon(m, pts, radii, group, rec, col)
+            return done
+        sides = max(3, round(sides * m.level.wood_sides))
+    elif m.lod:
         if max(radii) < (0.006, 0.02)[m.lod - 1] or (stalk_of_next_leaf and not m.leaf_coming()):
             return v_start + sum(float(np.linalg.norm(pts[i + 1] - pts[i])) for i in range(len(pts) - 1)) / tile
         sides = max(3, round(sides * (0.6, 0.4)[m.lod - 1]))
@@ -457,8 +540,7 @@ def tube(m, points, radii, group, sides=5, sprite=None, tile=1.0, col=(1.0, 1.0,
             ang = 2 * math.pi * k / sides
             pos = p + (a * math.cos(ang) + b * math.sin(ang)) * radii[i]
             if rec:
-                u0, v0, u1, v1 = rec["uv"]
-                uv = (u0 + (u1 - u0) * abs(2.0 * k / sides - 1.0), v0 + (v1 - v0) * min(1.0, dist / max(total, 1e-6)))
+                uv = uv_at(rec, abs(2.0 * k / sides - 1.0), min(1.0, dist / max(total, 1e-6)))
             else:
                 uv = (around * k / sides, v_start + dist / tile)
             ring.append(m.vert(pos, uv, col))
@@ -471,6 +553,20 @@ def tube(m, points, radii, group, sides=5, sprite=None, tile=1.0, col=(1.0, 1.0,
         for k in range(sides):
             m.face(group, rings[-1][k], rings[-1][k + 1], centre)
     return v_start + dist / tile
+
+
+def _ribbon(m, pts, radii, group, rec, col):
+    """A stalk as one two-sided strip along ``pts``: for where it is a pixel wide."""
+    total = sum(float(np.linalg.norm(b - a)) for a, b in zip(pts, pts[1:]))
+    side, dist, last = side_of(norm(pts[-1] - pts[0])), 0.0, None
+    for i, p in enumerate(pts):
+        if i > 0:
+            dist += float(np.linalg.norm(p - pts[i - 1]))
+        v = dist / max(total, 1e-6)
+        pair = [m.vert(p + side * radii[i] * e, uv_at(rec, 0.5 + 0.5 * e, v), col) for e in (-1.0, 1.0)]
+        if last:
+            m.face(group, last[0], last[1], pair[1], pair[0])
+        last = pair
 
 
 def arc(start, direction, length, bend, steps, toward=None):
@@ -499,6 +595,29 @@ def leaf_tint(rnd, depth=1.0, spread=0.08):
 
 
 @dataclass
+class Level:
+    """What one level of detail of a species spends its triangles on.
+
+    The numbers follow from the distance the level is first seen at: a stalk or branch thinner than a pixel of a
+    1080p picture there is left out, and a leaf a few pixels wide is one flat card.
+    """
+    keep: float = 1.0       # share of the leaves (the same ones go at every level, so the next level's are among them)
+    grow: float = 1.0       # how much larger each kept leaf is, to cover what the others did
+    segs: int = 99          # quads along a blade, at most
+    cols: int = 99          # quads across a blade, at most (1 = flat)
+    fan: int = 8            # corners of the polygon round a hand-shaped leaf (4 = two triangles)
+    stalk_segs: int = 99    # quads along a leaf stalk, at most
+    ribbons: bool = False   # stalks are flat strips instead of tubes
+    min_stalk: float = 0.0  # stalks thinner than this are left out, metres of radius
+    min_wood: float = 0.0   # the same for stems and branches
+    wood_sides: float = 1.0  # scales the sides of stems and branches
+    wood_segs: int = 99     # quads along a stem or branch, at most
+    rings: int = 1          # a ring of vertices at every so-manieth node of a grown tree's branches
+    stubs: int = 1          # every so-manieth cut frond base of a palm trunk; 0 = none
+    fins: int = 99          # quads along a buttress, at most
+
+
+@dataclass
 class Species:
     """One plant kind: what it is, where it grows, and its builder ``fn(mesh, rnd)``."""
     name: str
@@ -507,9 +626,12 @@ class Species:
     about: str
     fn: object = None
     seeds: tuple = (1, 2, 3)
+    levels: tuple = ()   # a Level per level of detail; empty = the general rules of `lod` and of the builders
 
     def lod(self, level):
         """(share of the leaves kept, how much larger each is) at a level of detail."""
+        if self.levels:
+            return self.levels[level].keep, self.levels[level].grow
         tree = self.layer in TREE_LAYERS
         keep = ((1.0, 0.42, 0.15) if tree else (1.0, 0.7, 0.45))[level]
         return keep, (keep ** -0.5 * 0.92 if tree else keep ** -0.3) if level else 1.0
@@ -538,10 +660,10 @@ TREE_LAYERS = {"emergent", "canopy", "understory tree"}
 WIND_REF = {"herb": 1.0, "shrub": 1.0, "giant herb": 2.5, "palm": 4.5, "understory tree": 2.0, "canopy": 3.0, "emergent": 3.0}
 
 
-def species(name, latin, layer, about, seeds=(1, 2, 3)):
+def species(name, latin, layer, about, seeds=(1, 2, 3), levels=()):
     """Registers a builder ``fn(mesh, rnd)`` under ``name``."""
     def deco(fn):
-        SPECIES[name] = Species(name, latin, layer, about, fn, seeds)
+        SPECIES[name] = Species(name, latin, layer, about, fn, seeds, levels)
         return fn
     return deco
 
@@ -549,7 +671,7 @@ def species(name, latin, layer, about, seeds=(1, 2, 3)):
 def build_mesh(name, seed=1, lod=0):
     """The plant as a :class:`Mesh` (no Blender needed). lod: 0 = full detail, 1 and 2 = for distance."""
     keep, grow = SPECIES[name].lod(lod)
-    m = Mesh(lod, keep, grow)
+    m = Mesh(lod, keep, grow, SPECIES[name].levels[lod] if SPECIES[name].levels else None)
     m.wind_ref = WIND_REF.get(SPECIES[name].layer, 1.0)
     SPECIES[name].fn(m, random.Random(seed * 7919 + len(name)))
     return m
@@ -566,7 +688,9 @@ def build(name, seed=1, collection=None, location=(0.0, 0.0, 0.0)):
 
 @species("arrowroot", "Megaphrynium macrostachyum", "herb",
          "Giant arrowroot-family herb: head-high thickets of broad oval leaves on thin canes. It carpets the "
-         "floor of open-canopy forest across the Congo Basin and is what a gorilla trail runs through.")
+         "floor of open-canopy forest across the Congo Basin and is what a gorilla trail runs through.",
+         levels=(Level(), Level(0.75, 1.1, segs=2, cols=1, stalk_segs=2, ribbons=True),
+                 Level(0.55, 1.35, segs=1, cols=1, min_stalk=1.0)))
 def arrowroot(m, rnd):
     n = rnd.randint(18, 26)
     for i in range(n):
@@ -590,7 +714,9 @@ def arrowroot(m, rnd):
 
 @species("swamp_arum", "Cyrtosperma senegalense / Anchomanes difformis", "herb",
          "Forest aroids: arrow-shaped leaves a forearm long, each on its own fleshy stalk from the ground. "
-         "Wet hollows, stream banks and swamp edges.")
+         "Wet hollows, stream banks and swamp edges.",
+         levels=(Level(), Level(0.8, 1.08, segs=2, cols=2, stalk_segs=2, ribbons=True),
+                 Level(0.55, 1.2, segs=1, cols=1, stalk_segs=1, ribbons=True)))
 def swamp_arum(m, rnd):
     n = rnd.randint(8, 12)
     for i in range(n):
@@ -614,7 +740,8 @@ def swamp_arum(m, rnd):
 
 @species("sword_fern", "Nephrolepis biserrata", "herb",
          "Giant sword fern: a fountain of arching fronds up to head height. On the ground in gaps, on logs, "
-         "and in the crowns and old leaf bases of oil palms.")
+         "and in the crowns and old leaf bases of oil palms.",
+         levels=(Level(), Level(0.75, 1.1, segs=3, cols=1), Level(0.5, 1.25, segs=2, cols=1)))
 def sword_fern(m, rnd):
     n = rnd.randint(24, 34)
     for i in range(n):
@@ -631,7 +758,9 @@ def sword_fern(m, rnd):
 
 @species("wild_ginger", "Aframomum spp.", "herb",
          "Wild ginger: leaning canes two to three metres long with two ranks of lance-shaped leaves. Forms "
-         "thickets with the arrowroots in gaps, old clearings and along tracks.")
+         "thickets with the arrowroots in gaps, old clearings and along tracks.",
+         levels=(Level(), Level(0.95, 1.2, segs=1, cols=1, stalk_segs=3, ribbons=True),
+                 Level(0.45, 1.6, segs=1, cols=1, min_stalk=1.0)))
 def wild_ginger(m, rnd):
     n = rnd.randint(7, 10)
     for i in range(n):
@@ -663,7 +792,9 @@ def wild_ginger(m, rnd):
 
 @species("understory_shrub", "Rinorea, Psychotria, young forest trees", "shrub",
          "The shade shrubs and saplings of the forest floor: thin dark stems to a few metres with big, "
-         "dark, drip-tipped leaves held flat to catch what light gets down.")
+         "dark, drip-tipped leaves held flat to catch what light gets down.",
+         levels=(Level(), Level(0.7, 1.15, segs=1, cols=1, min_wood=0.012, wood_sides=0.6, wood_segs=3),
+                 Level(0.4, 1.5, segs=1, cols=1, min_wood=1.0)))
 def understory_shrub(m, rnd):
     stems = rnd.randint(2, 4)
     for sidx in range(stems):
@@ -712,11 +843,6 @@ def from_yup(p):
     return np.array([p[0], -p[2], p[1]])
 
 
-def to_yup(p):
-    """The inverse of :func:`from_yup`."""
-    return np.array([p[0], p[2], -p[1]])
-
-
 def wood(m, sk, group, tile, min_radius=0.0, side_scale=1.0, flare=None):
     """The bark of a tree-generator skeleton (``tools/foliage/treegen.py``) as tubes in group ``group``.
 
@@ -725,7 +851,8 @@ def wood(m, sk, group, tile, min_radius=0.0, side_scale=1.0, flare=None):
     """
     tg = _tg()
     buf = tg.MeshBuf()
-    tg.build_bark(sk, buf, max(min_radius, (0.0, 0.03, 0.08)[m.lod]), side_scale * (1.0, 0.6, 0.4)[m.lod], tile, flare=flare)
+    least, sides = (m.level.min_wood, m.level.wood_sides) if m.level else ((0.0, 0.03, 0.08)[m.lod], (1.0, 0.6, 0.4)[m.lod])
+    tg.build_bark(sk, buf, max(min_radius, least), side_scale * sides, tile, flare=flare, every=m.level.rings if m.level else 1)
     base = len(m.v)
     for p, uv, c in zip(buf.p, buf.uv, buf.c):
         m.vert(from_yup(p), (uv[0], -uv[1]), c[:3])
@@ -742,7 +869,7 @@ def buttress(m, group, azimuth, reach, height, trunk_radius, thick=0.22, tile=2.
     """
     d = heading(azimuth)
     sd = np.array([-d[1], d[0], 0.0])
-    steps = (steps, 4, 2)[m.lod]
+    steps = min(steps, m.level.fins) if m.level else (steps, 4, 2)[m.lod]
     r0 = trunk_radius * 0.55
     cols = []
     for k in range(steps + 1):
@@ -813,7 +940,10 @@ def frond_stubs(m, rnd, pts, r, count, shed=0.65, length=(0.22, 0.4)):
         start = at + out * r * 0.8
         tip = start + (out * 0.55 + UP * 0.85) * rnd.uniform(*length) * (0.7 + 0.5 * t)
         shade = rnd.uniform(0.45, 0.8)
-        if m.lod == 2 or (m.lod == 1 and k % 2):
+        if (not m.level.stubs or k % m.level.stubs) if m.level else (m.lod == 2 or (m.lod == 1 and k % 2)):
+            continue
+        if m.lod and m.level:   # three plain faces: the tip is inside the next frond's shade
+            tube(m, [start - UP * 0.1, tip], [r * 0.3, r * 0.12], "bark_palm", sides=3, tile=0.6, col=(shade, shade * 0.95, shade * 0.9))
             continue
         tube(m, [start - UP * 0.1, start + out * 0.07, tip], [r * 0.3, r * 0.3, r * 0.12], "bark_palm", sides=3, tile=0.6,
              col=(shade, shade * 0.95, shade * 0.9), cap=True)
@@ -821,7 +951,9 @@ def frond_stubs(m, rnd, pts, r, count, shed=0.65, length=(0.22, 0.4)):
 
 @species("oil_palm", "Elaeis guineensis", "palm",
          "African oil palm: native to these forests' edges and river banks and planted round every village. "
-         "A rough ringed trunk under a round head of feather fronds, the old ones hanging.", seeds=(1, 2, 3))
+         "A rough ringed trunk under a round head of feather fronds, the old ones hanging.", seeds=(1, 2, 3),
+         levels=(Level(), Level(0.85, 1.05, segs=3, cols=2, wood_sides=0.6, wood_segs=4, stubs=2),
+                 Level(0.55, 1.2, segs=2, cols=2, wood_sides=0.4, wood_segs=2, stubs=0)))
 def oil_palm(m, rnd):
     h = rnd.uniform(5.5, 10.0)
     r = rnd.uniform(0.27, 0.34)
@@ -852,7 +984,9 @@ def oil_palm(m, rnd):
 
 @species("umbrella_tree", "Musanga cecropioides", "understory tree",
          "The umbrella tree, the first tree back wherever the forest is opened: a pale trunk on stilt roots, "
-         "a few thick candelabra branches, and round hand-shaped leaves half a metre across at their ends.")
+         "a few thick candelabra branches, and round hand-shaped leaves half a metre across at their ends.",
+         levels=(Level(stalk_segs=1), Level(0.6, 1.23, fan=5, min_stalk=0.03, wood_sides=0.6, wood_segs=3),
+                 Level(0.42, 1.6, fan=4, min_stalk=1.0, min_wood=0.045, wood_sides=0.4, wood_segs=2)))
 def umbrella_tree(m, rnd):
     h = rnd.uniform(11.0, 16.0)
     r = rnd.uniform(0.16, 0.24)
@@ -902,7 +1036,7 @@ def umbrella_tree(m, rnd):
             stalk_len = rnd.uniform(0.6, 1.1)
             sp, sdir = arc(tip - td * 0.25 * frac, d, stalk_len, 0.25, 2)
             col = leaf_tint(rnd, 0.6 + 0.4 * (1 - frac), spread=0.09)
-            tube(m, sp, [0.013, 0.011, 0.009], "leaf_canopy", sides=3, sprite="elliptic_c", col=(col[0] * 0.8, col[1] * 0.8, col[2] * 0.6),
+            tube(m, sp, [0.013, 0.011, 0.009], "leaf_canopy", sides=3, sprite="stem_green", col=(col[0] * 0.27, col[1] * 0.53, col[2] * 0.1),
                  stalk_of_next_leaf=True)
             palmate(m, rnd.choice(("palmate_a", "palmate_b", "palmate_c", "palmate_d")), sp[-1], norm(UP * 1.4 + sdir * 0.5 + d * 0.3),
                     d, rnd.uniform(0.95, 1.35), droop=rnd.uniform(0.25, 0.5), grid=2, col=col)
@@ -976,7 +1110,9 @@ def _crowned_tree(m, rnd, height, trunk_r, crown_r, crown_top, crown_bottom, lim
 
 @species("kapok", "Ceiba pentandra", "emergent",
          "The kapok or fromager: the giant that stands clear of the canopy. A smooth grey column on plank "
-         "buttresses taller than a man, and a wide flat crown of horizontal limbs.", seeds=(1, 2))
+         "buttresses taller than a man, and a wide flat crown of horizontal limbs.", seeds=(1, 2),
+         levels=(Level(), Level(0.5, 1.33, segs=2, cols=1, min_wood=0.07, wood_sides=0.6, rings=2, fins=4),
+                 Level(0.28, 1.74, segs=1, cols=1, min_wood=0.17, wood_sides=0.35, rings=4, fins=2)))
 def kapok(m, rnd):
     _crowned_tree(m, rnd, height=rnd.uniform(26.0, 31.0), trunk_r=rnd.uniform(0.85, 1.05), crown_r=rnd.uniform(12.5, 15.5), crown_top=5.5,
                   crown_bottom=3.0, limbs=rnd.randint(6, 8), attractors=1100, bark="bark_grey", tile=2.6,
@@ -987,7 +1123,9 @@ def kapok(m, rnd):
 
 @species("limbali", "Gilbertiodendron dewevrei", "canopy",
          "Limbali, the tree that makes whole forests on its own across the Congo Basin: a straight dark "
-         "bole and a deep, dense, dark dome of big hanging leaves that shades out nearly everything below.")
+         "bole and a deep, dense, dark dome of big hanging leaves that shades out nearly everything below.",
+         levels=(Level(), Level(0.5, 1.33, segs=2, cols=1, min_wood=0.055, wood_sides=0.6, rings=2, fins=4),
+                 Level(0.28, 1.74, segs=1, cols=1, min_wood=0.14, wood_sides=0.35, rings=4, fins=2)))
 def limbali(m, rnd):
     _crowned_tree(m, rnd, height=rnd.uniform(17.0, 21.0), trunk_r=rnd.uniform(0.45, 0.6), crown_r=rnd.uniform(7.5, 9.5), crown_top=6.5,
                   crown_bottom=5.5, limbs=rnd.randint(5, 7), attractors=1300, bark="bark_brown", tile=2.0,
@@ -998,7 +1136,9 @@ def limbali(m, rnd):
 
 @species("raffia_palm", "Raphia hookeri / R. vinifera", "palm",
          "Raffia palm of swamp forest and stream banks: a short trunk clothed in old leaf bases and the longest "
-         "leaves of any plant, held nearly upright and arching over at the tips.")
+         "leaves of any plant, held nearly upright and arching over at the tips.",
+         levels=(Level(), Level(0.9, 1.04, segs=4, cols=2, wood_sides=0.6, wood_segs=3, stubs=3),
+                 Level(0.45, 1.2, segs=3, cols=2, wood_sides=0.4, wood_segs=1, stubs=0)))
 def raffia_palm(m, rnd):
     h = rnd.uniform(1.6, 4.5)
     r = rnd.uniform(0.3, 0.4)
@@ -1026,7 +1166,9 @@ def raffia_palm(m, rnd):
 
 @species("wild_banana", "Ensete gilletii / Musa", "giant herb",
          "Wild banana of clearings and stream sides, and the plantain of every village edge: a fat green stem of "
-         "wrapped leaf sheaths and a fountain of paddle leaves three metres long, torn into ribbons by the wind.")
+         "wrapped leaf sheaths and a fountain of paddle leaves three metres long, torn into ribbons by the wind.",
+         levels=(Level(), Level(0.9, 1.04, segs=3, cols=2, stalk_segs=2, ribbons=True),
+                 Level(0.7, 1.12, segs=2, cols=2, stalk_segs=1, ribbons=True)))
 def wild_banana(m, rnd):
     h = rnd.uniform(1.6, 3.2)
     r = rnd.uniform(0.15, 0.22)
@@ -1056,7 +1198,9 @@ def wild_banana(m, rnd):
 
 @species("dragon_tree", "Dracaena arborea / D. mannii", "understory tree",
          "Dragon tree: a bare grey trunk forking a few times, each branch ending in a mop of sword leaves. "
-         "Planted as living fence posts and boundary marks, and left standing in old village sites.")
+         "Planted as living fence posts and boundary marks, and left standing in old village sites.",
+         levels=(Level(), Level(0.6, 1.22, segs=1, cols=1, wood_sides=0.6, wood_segs=2),
+                 Level(0.32, 1.6, segs=1, cols=1, min_wood=0.05, wood_sides=0.45, wood_segs=1)))
 def dragon_tree(m, rnd):
     h = rnd.uniform(4.0, 7.5)
     r = rnd.uniform(0.12, 0.18)

@@ -1,4 +1,4 @@
-"""A small MCP client for the editor's tools (docs/30-ai-agents.md): the checks in test_editor.py use it, and it
+"""A small MCP client for the editor's tools (docs/33-ai-agents.md): the checks in test_editor.py use it, and it
 calls a tool from the command line:
 
     python3 tools/mcp_client.py <vemcp> <project> editor_status

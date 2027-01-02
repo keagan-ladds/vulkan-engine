@@ -1,7 +1,7 @@
 #pragma once
 
 // =============================================================================
-// AgentServer - the editor's end of the agents' pipe (docs/30-ai-agents.md).
+// AgentServer - the editor's end of the agents' pipe (docs/33-ai-agents.md).
 //
 // vemcp speaks MCP with the agent's program and passes tool calls on over a
 // local pipe that only this user can open. Here each becomes a handler's call,

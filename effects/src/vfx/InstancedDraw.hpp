@@ -2,7 +2,7 @@
 
 // =============================================================================
 // InstancedDraw - shared plumbing for effect passes that stream per-instance
-// data from the CPU every frame (ParticlePass, FirePass):
+// data from the CPU every frame (FirePass):
 //
 //   ve::Device::kFramesInFlight host-visible vertex buffers, one per frame in
 //   flight (the CPU writes this frame's while the GPU may still read the

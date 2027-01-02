@@ -28,6 +28,59 @@ float surfaceContact(float depth, float radius)
 
 } // namespace
 
+// --- Asking -------------------------------------------------------------------
+
+WaterSample waterAt(const Scene& scene, float x, float z)
+{
+    const Terrain* terrain = Terrain::find(scene);
+    WaterSample found = terrain ? terrain->water(x, z) : WaterSample{};
+    const WaterSurface* surface = scene.findFirst<WaterSurface>();
+    if (!surface || surface->planes().empty()) return found;
+    const std::shared_ptr<const TerrainData> data = terrain ? terrain->data() : nullptr;
+    for (const WaterSurface::Plane& p : surface->planes()) {
+        const glm::vec2 in = p.size * 0.5f - glm::abs(glm::vec2(x - p.centre.x, z - p.centre.z));
+        if (in.x < 0.0f || in.y < 0.0f || (found.wet && found.surface >= p.centre.y)) continue;
+        const float depth = data ? p.centre.y - data->height(x, z) : 1000.0f;
+        if (depth <= 0.0f) continue;
+        found = {};
+        found.wet = true;
+        found.surface = p.centre.y;
+        found.depth = depth;
+        found.shore = std::min(in.x, in.y);
+    }
+    return found;
+}
+
+std::optional<WaterHit> waterCrossing(const Scene& scene, const glm::vec3& from, const glm::vec3& to)
+{
+    // (Steps of 1 m along the ground at first: the surface is level or nearly so, its edges are what could be missed.)
+    const float length = glm::distance(from, to), flat = glm::length(glm::vec2(to.x - from.x, to.z - from.z));
+    if (length < 1e-5f) return {};
+    const int steps = std::clamp(int(std::ceil(flat)), 1, 512);
+    const auto above = [&](float t, WaterSample& w) {
+        const glm::vec3 p = glm::mix(from, to, t);
+        w = waterAt(scene, p.x, p.z);
+        return !w.wet || p.y > w.surface;
+    };
+    WaterSample w;
+    if (!above(0.0f, w)) return {};
+    for (int i = 1; i <= steps; ++i) {
+        float a = float(i - 1) / float(steps), b = float(i) / float(steps);
+        if (above(b, w)) continue;
+        WaterSample at = w;
+        for (int k = 0; k < 20; ++k) {
+            const float mid = (a + b) * 0.5f;
+            if (above(mid, w)) a = mid;
+            else b = mid, at = w;
+        }
+        const glm::vec3 p = glm::mix(from, to, b);
+        // (Into the side of the water, through its bank: the ground was hit, not the surface.)
+        if (at.surface - p.y > 0.05f + 1e-3f * length) return {};
+        return WaterHit{{p.x, at.surface, p.z}, b * length, at};
+    }
+    return {};
+}
+
 // --- WaterDisturber ----------------------------------------------------------
 
 void WaterDisturber::start()
@@ -62,6 +115,20 @@ void WaterSurface::unlisten(int id)
     std::erase_if(m_listeners, [id](const auto& l) { return l.first == id; });
 }
 
+void WaterSurface::setPlane(const Plane& plane)
+{
+    const auto it = std::find_if(m_planes.begin(), m_planes.end(), [&](const Plane& p) { return p.object == plane.object; });
+    if (it == m_planes.end()) m_planes.push_back(plane);
+    else if (*it == plane) return;
+    else *it = plane;
+    ++m_planeChanges;
+}
+
+void WaterSurface::removePlane(uint64_t object)
+{
+    if (std::erase_if(m_planes, [object](const Plane& p) { return p.object == object; })) ++m_planeChanges;
+}
+
 void WaterSurface::splash(const glm::vec3& position, float radius, float strength)
 {
     WaterImpulse i;
@@ -81,7 +148,6 @@ void WaterSurface::updateDisturbers(float dt)
 {
     m_impulses.clear();
     m_disturberStats = {};
-    const Terrain* terrain = Terrain::find(scene());
     std::vector<std::pair<WaterDisturber*, WaterEvent>> events;
     scene().forEach<WaterDisturber>([&](WaterDisturber& d) {
         if (!d.isActive()) {
@@ -95,7 +161,7 @@ void WaterSurface::updateDisturbers(float dt)
         // A teleport isn't motion.
         if (glm::length(d.m_velocity) > 100.0f) d.m_velocity = glm::vec3(0.0f);
         d.m_position = p;
-        d.m_water = terrain ? terrain->water(p.x, p.z) : WaterSample{};
+        d.m_water = waterAt(scene(), p.x, p.z);
         const float before = d.m_depth;
         const bool wasIn = d.m_inWater, wasTracked = d.m_tracked;
         d.m_depth = d.m_water.wet ? d.m_water.surface - p.y : -1e30f;
@@ -142,7 +208,7 @@ void WaterSurface::updateDisturbers(float dt)
     // Splashes: only where there is water, at its surface.
     m_disturberStats.splashes = uint32_t(m_splashes.size());
     for (WaterImpulse i : m_splashes) {
-        const WaterSample w = terrain ? terrain->water(i.position.x, i.position.z) : WaterSample{};
+        const WaterSample w = waterAt(scene(), i.position.x, i.position.z);
         if (!w.wet) continue;
         i.position.y = w.surface;
         m_impulses.push_back(i);
@@ -161,9 +227,8 @@ void WaterSurface::updateDisturbers(float dt)
 void Buoyancy::fixedUpdate(float dt)
 {
     Rigidbody* rb = gameObject().getComponent<Rigidbody>();
-    const Terrain* terrain = Terrain::find(gameObject().scene());
     m_submerged = 0.0f;
-    if (!rb || !rb->created() || rb->type != BodyType::Dynamic || !terrain || dt <= 0.0f) return;
+    if (!rb || !rb->created() || rb->type != BodyType::Dynamic || dt <= 0.0f) return;
 
     // The shape: sample points, volume and the height each point stands for.
     const glm::vec3 size = rb->shapeSize * transform().localScale();
@@ -194,7 +259,7 @@ void Buoyancy::fixedUpdate(float dt)
     float under = 0.0f;
     for (const glm::vec3& lp : local) {
         const glm::vec3 p = transform().transformPoint(lp);
-        const WaterSample s = terrain->water(p.x, p.z);
+        const WaterSample s = waterAt(gameObject().scene(), p.x, p.z);
         if (!s.wet) continue;
         // Fully under at `height` below the point's own height, out at the surface.
         const float f = std::clamp((s.surface - (p.y - height * 0.5f)) / height, 0.0f, 1.0f);

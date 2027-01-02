@@ -40,12 +40,20 @@ void applyPlantFields(const char* typeName, void* object, const Json& defaults, 
     SceneSerializer::applyFields(*t, object, merged);
 }
 
-// One plant file and what every biome and sub-biome of the terrain gives it.
+// Says once per file that it has settings that are the model's now.
+void warnOfOldLods(const std::string& path, const Json& file)
+{
+    for (const char* k : {"lodThresholds", "lodMode", "autoLods", "impostor", "meshLevels", "lodDistances"})
+        if (file.contains(k))
+            return log::warnOnce(path + ": '" + k + "' isn't read any more: LODs and impostors are set on the model (its .model file). " +
+                                 "tools/convert_lods.py <assets folder> moves them");
+}
+
+// One plant file and what every biome of the terrain gives it. (Sub-biomes: TerrainData::foliageDensity, grassDensity.)
 struct PlantUse {
     std::string path;
     std::string name; ///< the layer's: the file's, without folder and extension
     std::vector<float> biomes;
-    std::vector<std::pair<std::string, float>> subBiomes;
 
     // As FoliageType::biomes: "*:1, Rocky:-1" for one that is everywhere but in Rocky. (The biomes' weights add up to 1, so
     // what most of them give can be a constant: fewer weights to look up for each plant.)
@@ -58,7 +66,6 @@ struct PlantUse {
         std::string out = "*:" + std::to_string(base);
         for (size_t i = 0; i < biomes.size(); ++i)
             if (biomes[i] != base) out += ", " + (*names)[i] + ":" + std::to_string(biomes[i] - base);
-        for (const auto& [n, d] : subBiomes) out += ", " + n + ":" + std::to_string(d);
         return out;
     }
     const std::vector<std::string>* names = nullptr; ///< the biomes'
@@ -72,13 +79,14 @@ std::vector<PlantUse> plantUses(const Terrain& terrain, bool grass, const std::v
     const auto use = [&](const std::string& path) -> PlantUse& {
         const auto it = std::find_if(out.begin(), out.end(), [&](const PlantUse& u) { return u.path == path; });
         if (it != out.end()) return *it;
-        out.push_back({path, plantName(path), std::vector<float>(biomeNames.size(), 0.0f), {}, &biomeNames});
+        out.push_back({path, plantName(path), std::vector<float>(biomeNames.size(), 0.0f), &biomeNames});
         return out.back();
     };
     for (size_t i = 0; i < terrain.biomes.size(); ++i)
         for (const BiomePlant& p : grass ? terrain.biomes[i].grass : terrain.biomes[i].foliage) use(p.type).biomes[i] += p.density;
     for (const TerrainSubBiome& s : terrain.subBiomes)
-        for (const BiomePlant& p : grass ? s.extraGrass : s.extraFoliage) use(p.type).subBiomes.push_back({s.name, p.density});
+        for (const SubBiomePlant& p : grass ? s.grass : s.foliage)
+            if (p.type != "*" && p.amount == SubBiomePlant::Amount::Set && p.density > 0.0f) use(p.type); // (it may grow there only)
     // (Names tell layers apart: a second file of the same name can't grow.)
     for (size_t i = 0; i < out.size(); ++i)
         for (size_t k = out.size(); k-- > i + 1;)
@@ -159,7 +167,7 @@ std::vector<FieldChoice> foliageLayerChoices()
     const Terrain* terrain = Terrain::find(Engine::get().scene());
     if (!terrain) return out;
     const std::vector<std::string> names = biomeNamesOf(*terrain);
-    for (const PlantUse& u : plantUses(*terrain, false, names)) out.push_back({u.name, {}});
+    for (const PlantUse& u : plantUses(*terrain, false, names)) out.push_back({.value = u.name, .asset = u.path});
     return out;
 }
 
@@ -218,6 +226,7 @@ void TerrainPlants::updateFoliage()
     }
     for (size_t i = 0; i < layers.size(); ++i) {
         FoliageType& t = *layers[i]->getComponent<FoliageType>();
+        warnOfOldLods(uses[i].path, *DataAssets::get(uses[i].path));
         applyFoliageJson(t, *DataAssets::get(uses[i].path));
         t.biomes = uses[i].spec();
     }
@@ -252,6 +261,7 @@ void TerrainPlants::updateGrass()
         }
     }
     for (size_t i = 0; i < layers.size(); ++i) {
+        warnOfOldLods(uses[i].path, *DataAssets::get(uses[i].path));
         applyGrassJson(*layers[i], *DataAssets::get(uses[i].path));
         layers[i]->biomes = uses[i].spec();
     }

@@ -272,6 +272,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
         }
     }
     if (const char* a = std::getenv("VE_ASYNC_PIPELINES"); a && *a) rs.asyncPipelines = a[0] != '0';
+    if (const char* a = std::getenv("VE_TRANSLUCENCY"); a && *a) rs.translucency = a[0] != '0';
     if (const char* a = std::getenv("VE_DEPTH_PREPASS"); a && *a) rs.depthPrepass = a[0] != '0';
     if (const char* a = std::getenv("VE_SHADOW_VIEW_ONLY"); a && *a) rs.shadowViewOnly = a[0] != '0';
     if (const char* a = std::getenv("VE_SURFACE_PASS"); a && *a) rs.surfacePass = a[0] != '0';
@@ -304,6 +305,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     if (const char* b = std::getenv("VE_UPSCALE_TEXTURE_BIAS"); b && *b) rs.upscaleTextureBias = std::strtof(b, nullptr);
     // VE_FRAME_GENERATION=0..5: frames DLSS makes up between rendered ones; VE_LOW_LATENCY=0|1|2 (LowLatency).
     if (const char* g = std::getenv("VE_FRAME_GENERATION"); g && *g) rs.frameGeneration = uint32_t(std::clamp(std::atoi(g), 0, 5));
+    if (const char* e = std::getenv("VE_EFFECTS_QUALITY"); e && *e) rs.effectsQuality = EffectsQuality(std::clamp(std::atoi(e), 0, 3)); // (Low .. Ultra)
     if (const char* l = std::getenv("VE_LOW_LATENCY"); l && *l) rs.lowLatency = LowLatency(std::clamp(std::atoi(l), 0, 2));
     // VE_HDR=0 / 1: HDR output; VE_HDR_PEAK=<cd/m2>: the display's brightest.
     if (const char* h = std::getenv("VE_HDR"); h && *h) rs.hdrOutput = h[0] == '1';
@@ -855,9 +857,9 @@ void Engine::tickFrame()
     }
     {
         VE_PROFILE("Audio");
-        // Ambience is heard in Edit mode too. Only the layers: the other components of their objects wait.
+        // Ambience is heard in Edit mode too. Only its players: the other components of their objects wait.
         if (editorPaused() && !editorLoading && !m_audio->paused())
-            m_scene->forEachActive<AmbientLayer>([&](AmbientLayer& a) { a.update(m_time.unscaledDeltaTime); });
+            m_scene->forEachActive<AmbiencePlayer>([&](AmbiencePlayer& a) { a.update(m_time.unscaledDeltaTime); });
         m_audio->update(m_time.unscaledDeltaTime);
     }
     if (wantsRender()) {

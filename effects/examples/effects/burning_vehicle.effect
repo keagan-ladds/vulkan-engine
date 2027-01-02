@@ -1,0 +1,190 @@
+{
+  "duration": 3,
+  "loop": true,
+  "controls": [
+    {
+      "name": "heat",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "fields": [
+        "Fire.brightness",
+        "Glow.brightness"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Volume",
+      "name": "Fire",
+      "enabled": true,
+      "start": 0,
+      "length": 3,
+      "fields": {
+        "shape": "Box",
+        "sourceSize": [
+          1.7,
+          0.9,
+          3.6
+        ],
+        "offset": [
+          0,
+          0.75,
+          0
+        ],
+        "width": 8,
+        "height": 12,
+        "lasts": 4,
+        "fuel": 0.95,
+        "outwards": 0.5,
+        "upwards": 1.6,
+        "burnRate": 2.6,
+        "swell": 0.9,
+        "flameHeat": 0.75,
+        "soot": 1.15,
+        "cooling": 1.0,
+        "smokeFade": 0.16,
+        "rise": 9,
+        "smokeWeight": -0.4,
+        "swirl": 0.8,
+        "thickness": 4.5,
+        "brightness": 8,
+        "detail": 0.65,
+        "color": [
+          0.06,
+          0.055,
+          0.05
+        ]
+      },
+      "modules": []
+    },
+    {
+      "type": "Sprites",
+      "name": "Embers",
+      "enabled": true,
+      "start": 0,
+      "length": 3,
+      "fields": {
+        "burst": 0,
+        "rate": 26,
+        "life": [
+          0.8,
+          2.2
+        ],
+        "shape": "Box",
+        "shapeSize": [
+          1.6,
+          0.5,
+          3.2
+        ],
+        "offset": [
+          0,
+          1.4,
+          0
+        ],
+        "spread": 25,
+        "speed": [
+          1.0,
+          3.5
+        ],
+        "weight": -0.05,
+        "drag": 0.5,
+        "look": "Glow",
+        "picture": "Spark",
+        "size": [
+          0.012,
+          0.028
+        ],
+        "color": [
+          [
+            0,
+            12,
+            4.5,
+            1.0,
+            1
+          ],
+          [
+            0.6,
+            6,
+            1.4,
+            0.2,
+            1
+          ],
+          [
+            1,
+            1,
+            0.1,
+            0,
+            0
+          ]
+        ],
+        "facing": "Motion",
+        "stretch": 0.02
+      },
+      "modules": [
+        {
+          "type": "Turbulence",
+          "enabled": true,
+          "fields": {
+            "strength": 5,
+            "size": 0.6,
+            "change": 0.8
+          }
+        },
+        {
+          "type": "Wind",
+          "enabled": true,
+          "fields": {
+            "amount": 0.6,
+            "grip": 0.6
+          }
+        }
+      ]
+    },
+    {
+      "type": "Light",
+      "name": "Glow",
+      "enabled": true,
+      "start": 0,
+      "length": 3,
+      "fields": {
+        "color": [
+          [
+            0,
+            1,
+            0.47,
+            0.15,
+            1
+          ],
+          [
+            1,
+            1,
+            0.47,
+            0.15,
+            1
+          ]
+        ],
+        "brightness": 70,
+        "brightnessOverTime": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "range": 18,
+        "flicker": 0.3,
+        "flickerSpeed": 4,
+        "offset": [
+          0,
+          2.2,
+          0
+        ]
+      },
+      "modules": []
+    }
+  ]
+}

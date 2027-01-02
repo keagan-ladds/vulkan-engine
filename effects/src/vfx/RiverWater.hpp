@@ -25,6 +25,7 @@
 namespace ve {
 class Material;
 class Renderer;
+class Texture;
 } // namespace ve
 
 namespace vfx {
@@ -34,6 +35,9 @@ namespace vfx {
 /// `kind.far`: the far level's (river_far.frag) instead of the full one.
 void riverWaterMaterial(ve::Renderer& renderer, const ve::WaterLook& look, const ve::WaterMaterialKind& kind,
                         std::shared_ptr<ve::Material>& material);
+
+/// The foam sheet every water shader draws foam from (vfxFoam in vfx_water.glsl), shared while something holds it.
+std::shared_ptr<ve::Texture> foamTexture(ve::Renderer& renderer);
 
 /// Copies the opaque scene (SceneColor, after the sky and screen-space
 /// effects) into "WaterRefraction" before the transparent pass, so rivers

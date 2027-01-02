@@ -80,6 +80,9 @@ struct GraphTextureDesc {
     bool outputSized = false;
     uint32_t width = 0;  ///< Fixed width in pixels (0 = screen-relative, see above).
     uint32_t height = 0;  ///< Fixed height in pixels (0 = screen-relative).
+    /// Depth in texels of a 3D texture (0 = not 3D). Needs `width` and `height`; the view type is 3D then, and the
+    /// texture is filled by compute shaders (`storage`, ve_storage.glsl) or copies, never as a render target.
+    uint32_t depth = 0;
     uint32_t layers = 1;  ///< Array layers (shadow cascades, cube faces x lights).
     uint32_t mips = 1;  ///< Mip levels.
     VkImageViewType viewType = VK_IMAGE_VIEW_TYPE_2D;  ///< View type (2D, 2D array, cube array...).
@@ -101,7 +104,7 @@ struct GraphTexture {
     std::string name;  ///< Its name (RenderGraph::texture finds it).
     GraphTextureDesc desc;  ///< How it was created.
     Image image;  ///< The Vulkan image, view and memory.
-    VkExtent2D extent{};  ///< Current size in pixels.
+    VkExtent2D extent{};  ///< Current size in pixels (a 3D texture's depth: image.extent.depth).
     uint32_t sampledIndex = 0xFFFFFFFFu; ///< bindless texture index (sample in any shader)
     uint32_t storageIndex = 0xFFFFFFFFu; ///< bindless storage image index (if desc.storage)
     ResourceState state;  ///< Barrier tracking state.

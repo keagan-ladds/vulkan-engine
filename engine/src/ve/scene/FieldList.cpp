@@ -2,6 +2,11 @@
 
 #include "ve/core/Strings.hpp"
 
+#include <algorithm>
+#include <cstdio>
+#include <exception>
+#include <utility>
+
 namespace ve {
 
 namespace {
@@ -14,6 +19,31 @@ char separatorOf(const FieldList& list, const std::string& text)
 }
 
 } // namespace
+
+std::optional<FieldRange> FieldRange::parse(const std::string& text)
+{
+    const size_t dots = text.find("..");
+    if (dots == std::string::npos) return std::nullopt;
+    const size_t tilde = text.find('~', dots);
+    FieldRange r;
+    try {
+        r.low = std::stof(text.substr(0, dots));
+        r.high = std::stof(text.substr(dots + 2, tilde == std::string::npos ? std::string::npos : tilde - dots - 2));
+        if (tilde != std::string::npos) r.soft = std::max(std::stof(text.substr(tilde + 1)), 0.0f);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+    if (r.high < r.low) std::swap(r.low, r.high);
+    return r;
+}
+
+std::string FieldRange::text() const
+{
+    char out[96];
+    const int n = std::snprintf(out, sizeof(out), "%.6g..%.6g", double(low), double(high));
+    if (soft >= 0.0f) std::snprintf(out + n, sizeof(out) - size_t(n), "~%.6g", double(soft));
+    return out;
+}
 
 std::vector<FieldItem> splitFieldItems(const FieldList& list, const std::string& text)
 {

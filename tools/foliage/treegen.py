@@ -179,7 +179,6 @@ def pipe_radii(sk, tip, exponent=2.3, root_radius=None):
     return sk
 
 
-_depth_cache = {}
 
 
 def depth_of(sk, i):
@@ -285,8 +284,12 @@ class MeshBuf:
         return len(self.i) // 3
 
 
-def build_bark(sk, buf, min_radius, side_scale, tile, flare=None, max_height=None, cap=False):
-    """Rings along every chain whose start radius >= min_radius. tile: metres of bark per texture repeat."""
+def build_bark(sk, buf, min_radius, side_scale, tile, flare=None, max_height=None, cap=False, every=1):
+    """Rings along every chain whose start radius >= min_radius. tile: metres of bark per texture repeat.
+
+    every: a ring at every so-manieth node of a chain (and at its ends): straighter branches, for the levels seen
+    from afar.
+    """
     for chain in chains(sk):
         if len(chain) < 2:
             continue
@@ -311,6 +314,11 @@ def build_bark(sk, buf, min_radius, side_scale, tile, flare=None, max_height=Non
             if len(cut) < 2:
                 continue
             pts, rad = [c[0] for c in cut], [c[1] for c in cut]
+        if every > 1 and len(pts) > 2:
+            at = sorted(set(range(0, len(pts), every)) | {len(pts) - 1})
+            if len(at) > 2 and at[-1] - at[-2] < every / 2:
+                at.pop(-2)      # (no stub of a segment before the tip)
+            pts, rad, chain = [pts[i] for i in at], [rad[i] for i in at], [chain[min(i, len(chain) - 1)] for i in at]
         sides = int(max(3, min(18, round(side_scale * (5 + r0 * 38)))))
         u_rep = max(1, int(round(2 * math.pi * r0 / tile)))
         # Parallel-transported frames.
@@ -459,10 +467,10 @@ def emit_cards(cards, buf, grid, normal_fn, keep=1.0, grow=1.0, rnd=None, aspect
 
 
 def finish_tree(plant, sk, rnd, tile, cards, normal_fn, collider_height, flare=None, card_aspect=1.0, lod_drop=(0.0, 0.03, 0.08),
-                lod_keep=(1.0, 0.4, 0.13), lod_sides=(1.0, 0.6, 0.4)):
+                lod_keep=(1.0, 0.4, 0.13), lod_sides=(1.0, 0.6, 0.4), lod_every=(1, 1, 1)):
     for lvl in range(3):
         bark, leaves = MeshBuf(), MeshBuf()
-        build_bark(sk, bark, lod_drop[lvl], lod_sides[lvl], tile, flare=flare)
+        build_bark(sk, bark, lod_drop[lvl], lod_sides[lvl], tile, flare=flare, every=lod_every[lvl])
         k = lod_keep[lvl]
         emit_cards(cards, leaves, 2, normal_fn, keep=k, grow=1.0 / math.sqrt(max(k, 1e-3)) * 0.92 if k < 1 else 1.0, aspect=card_aspect)
         plant.lods.append({"bark": bark, "leaves": leaves})
@@ -675,7 +683,7 @@ def jungle_tree(seed):
 
     cards = foliage_cards(sk, None, rnd, 1.4, 1.6, (1, 2), 2, orient, normal_fn, ao, spread=0.25)
     plant = Plant("jungle_tree", f"JungleTree{seed}")
-    return finish_tree(plant, sk, rnd, 2.2, cards, normal_fn, collider_height=4.0, flare=flare, lod_drop=(0.0, 0.05, 0.12))
+    return finish_tree(plant, sk, rnd, 2.2, cards, normal_fn, collider_height=4.0, flare=flare, lod_drop=(0.0, 0.06, 0.17), lod_every=(1, 2, 2))
 
 
 @species("bush", bark="acacia_bark", leaves="bush_leaves", bark_tile=0.6, stump=False)
@@ -715,8 +723,12 @@ def bush(seed):
 # --- Fronds: palms and ferns ---------------------------------------------------------
 
 
-def frond(buf, base, direction, length, width, droop, cell, grid, fold, segments, normal_fn, color, twist=0.0):
-    """An arched strip carrying a frond texture (base at the cell's bottom), folded along its rachis."""
+def frond(buf, base, direction, length, width, droop, cell, grid, fold, segments, normal_fn, color, twist=0.0, trim=1.0):
+    """An arched strip carrying a frond texture (base at the cell's bottom), folded along its rachis.
+
+    trim: how much of the cell's width the strip shows, 0..1 round its middle: a narrow frond needs no empty
+    pixels drawn beside it. The frond itself stays the same size.
+    """
     d = norm(direction)
     side = norm(np.cross(d, np.array([0, 1.0, 0]))) if abs(d[1]) < 0.98 else np.array([1.0, 0, 0])
     side = rotate(side, d, twist)
@@ -733,6 +745,7 @@ def frond(buf, base, direction, length, width, droop, cell, grid, fold, segments
         w = width * 0.5
         ring = []
         for s, (sx, lift) in enumerate(((-1.0, fold), (0.0, 0.0), (1.0, fold))):
+            sx, lift = sx * trim, lift * trim
             q = p + side * (sx * w) + nup * (lift * w)
             ring.append(buf.vert(q, normal_fn(q, nup), (u0 + du * (0.5 + 0.5 * sx * 0.98), v0 + dv * (1.0 - t * 0.99)), color))
         rows.append(ring)
@@ -768,13 +781,13 @@ def palm(seed):
         d = np.array([math.cos(a) * math.cos(elev), math.sin(elev) + 0.15, math.sin(a) * math.cos(elev)])
         fronds.append((d, rnd.uniform(3.2, 4.6), rnd.uniform(0.25, 0.45), rnd.randrange(4), rnd.uniform(-0.3, 0.3), rnd.uniform(0.85, 1.05)))
     plant = Plant("palm", f"Palm{seed}")
-    for lvl, (segs, keep, sides) in enumerate(((8, 1.0, 1.0), (4, 1.0, 0.6), (2, 0.6, 0.4))):
+    for lvl, (segs, keep, sides, every) in enumerate(((8, 1.0, 1.0, 1), (3, 1.0, 0.6, 3), (2, 0.6, 0.4, 7))):
         bark, leaves = MeshBuf(), MeshBuf()
-        build_bark(sk, bark, 0.0, sides, 1.0)
+        build_bark(sk, bark, 0.0, sides, 1.0, every=every)
         for j, (d, L, droop, cell, tw, tint) in enumerate(fronds):
             if j % int(round(1 / keep)) if keep < 1 else False:
                 continue
-            frond(leaves, top, d, L, 1.5 * (1.2 if keep < 1 else 1.0), droop, cell, 2, 0.25, segs, normal_fn, (tint, tint, tint, 1.0), tw)
+            frond(leaves, top, d, L, 1.5 * (1.2 if keep < 1 else 1.0), droop, cell, 2, 0.25, segs, normal_fn, (tint, tint, tint, 1.0), tw, trim=0.86)
         plant.lods.append({"bark": bark, "leaves": leaves})
     col = MeshBuf()
     build_bark(sk, col, 0.0, 0.5, 1.0, max_height=h)
@@ -802,13 +815,13 @@ def fern(seed):
         elev = rnd.uniform(0.6, 1.1)
         d = np.array([math.cos(a) * math.cos(elev), math.sin(elev), math.sin(a) * math.cos(elev)])
         fr.append((d, rnd.uniform(0.7, 1.2), rnd.uniform(0.6, 1.0), rnd.randrange(4), rnd.uniform(0.85, 1.05)))
-    for lvl, (segs, keep) in enumerate(((6, 1.0), (3, 1.0), (2, 0.6))):
+    for lvl, (segs, keep) in enumerate(((6, 1.0), (2, 1.0), (2, 0.6))):
         leaves = MeshBuf()
         for j, (d, L, droop, cell, tint) in enumerate(fr):
             if keep < 1 and j % 2:
                 continue
             frond(leaves, np.array([0.0, 0.02, 0.0]), d, L, 0.45 * (1.25 if keep < 1 else 1.0), droop, cell, 2, 0.2, segs, normal_fn,
-                  (tint, tint, tint, 1.0))
+                  (tint, tint, tint, 1.0), trim=0.5)
         plant.lods.append({"leaves": leaves})
     return plant
 
@@ -966,6 +979,9 @@ def write_species(name, seeds, out_dir, tex_dir="../../textures/foliage", spacin
         stats.append([sum(b.triangles for b in parts.values()) for parts in p.lods])
     os.makedirs(out_dir, exist_ok=True)
     g.write(os.path.join(out_dir, name + ".gltf"))
+    if name in IMPOSTOR_PIXELS:
+        with open(os.path.join(out_dir, name + ".gltf.model"), "w", newline="\n") as f:
+            f.write('{"impostorResolution": %d}\n' % IMPOSTOR_PIXELS[name])
     if spec["stump"] and all(p.stump for p in plants):
         s = Gltf()
         smats = {"bark": s.material("bark", tex_dir, spec["bark"])}
@@ -977,6 +993,10 @@ def write_species(name, seeds, out_dir, tex_dir="../../textures/foliage", spacin
         s.write(os.path.join(out_dir, name + "_stump.gltf"))
     return stats
 
+
+# Pixels across one view of a species' impostor, where the engine's 256 is more than it is ever shown at: the
+# impostor takes over when a jungle tree is about 50 pixels tall, a fern 13. Written to <name>.gltf.model.
+IMPOSTOR_PIXELS = {"jungle_tree": 128, "palm": 128, "fern": 64}
 
 DEFAULT_SEEDS = {"acacia": (1, 2, 3, 4), "fever_tree": (1, 2, 3), "baobab": (1, 2), "jungle_tree": (1, 2, 3), "bush": (1, 2, 3, 4),
                  "palm": (1, 2, 3), "fern": (1, 2, 3)}

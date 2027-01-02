@@ -1,0 +1,107 @@
+{
+  "duration": 4,
+  "loop": false,
+  "controls": [
+    {
+      "name": "heat",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "fields": [
+        "Fireball.brightness",
+        "Flash.brightness"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Volume",
+      "name": "Fireball",
+      "enabled": true,
+      "start": 0,
+      "length": 0.06,
+      "fields": {
+        "shape": "Ball",
+        "sourceSize": [
+          3.4,
+          3.4,
+          3.4
+        ],
+        "offset": [
+          0,
+          1.2,
+          0
+        ],
+        "width": 16,
+        "height": 16,
+        "lasts": 5.5,
+        "outwards": 20,
+        "swell": 5,
+        "burnRate": 5,
+        "soot": 1.15,
+        "flameHeat": 0.8,
+        "cooling": 0.75,
+        "brightness": 9
+      },
+      "modules": []
+    },
+    {
+      "type": "Light",
+      "name": "Flash",
+      "enabled": true,
+      "start": 0,
+      "length": 1.6,
+      "fields": {
+        "color": [
+          [
+            0,
+            1,
+            0.75,
+            0.45,
+            1
+          ],
+          [
+            0.3,
+            1,
+            0.5,
+            0.18,
+            1
+          ],
+          [
+            1,
+            1,
+            0.3,
+            0.08,
+            1
+          ]
+        ],
+        "brightness": 260,
+        "brightnessOverTime": [
+          [
+            0,
+            1
+          ],
+          [
+            0.15,
+            0.75
+          ],
+          [
+            0.5,
+            0.2
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "range": 40,
+        "offset": [
+          0,
+          3,
+          0
+        ]
+      },
+      "modules": []
+    }
+  ]
+}

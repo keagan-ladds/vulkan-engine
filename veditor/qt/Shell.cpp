@@ -143,9 +143,22 @@ void Shell::togglePanel(const QString& id)
     else showPanel(id);
 }
 
+void Shell::showEditorOf(const std::string& path)
+{
+    for (const auto& [extension, open] : m_openers)
+        if (path.ends_with(extension)) return open(path);
+    showPanel("asset");
+}
+
+std::vector<std::string> Shell::assetsOf(const std::string& extensions) { return editor().listAssets(extensions); }
+bool Shell::canGoTo(const std::string&) const { return true; }
+void Shell::goTo(const std::string& path, const QWidget* from) { goToAsset(*this, path, from); }
+
 const OwnCommand* Shell::ownCommand(const QString& id) const
 {
-    for (const QWidget* w = QApplication::focusWidget(); w; w = w->parentWidget())
+    const QWidget* keyboard = QApplication::focusWidget();
+    if (!keyboard && testAttribute(Qt::WA_DontShowOnScreen)) keyboard = focusWidget(); // (headless: the window never has the keyboard)
+    for (const QWidget* w = keyboard; w; w = w->parentWidget())
         for (const Panel& p : m_panels)
             if (!p.commands.empty() && w == panel(p.id))
                 for (const OwnCommand& c : p.commands)

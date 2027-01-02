@@ -1,0 +1,11 @@
+{
+  "fadeIn": 4.0,
+  "gap": [
+    6.0,
+    20.0
+  ],
+  "shuffle": true,
+  "tracks": "audio/ambient_02.wav",
+  "version": 1,
+  "volume": 0.15
+}

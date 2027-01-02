@@ -68,8 +68,13 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
   so LOD0 is 1 unit tall, then the layer's `minHeight..maxHeight` sets the real
   height. The base colour texture's alpha is cut out at `alphaCutoff`, so a card
   level just works. Base colour factors and vertex colours tint the mesh, and
-  the vertex height (0..1) is the wind sway weight. Switch distances are
-  `lodDistances` (m), dithered over `lodBlend`.
+  the vertex height (0..1) is the wind sway weight. Levels change by the model's
+  `lodSwitches` (docs/03-conventions.md, "Models cook too"), where the tallest
+  clump has that size on the screen, dithered over `lodBlend`.
+  Several variants mix: every clump has one of them, all equally often, and the
+  tallest is as tall as `maxHeight` says, the others in proportion. Each costs
+  its own draw calls, not more clumps. For other shares than equal ones, list a
+  model twice, or make a `.grass` file of each with its own density.
   With no `mesh` the layer generates blades: clumps of `bladesPerClump`
   strips, each `bladeSegments` pieces long (3 by default), tapering to the tip
   and arcing over by `bladeCurve` (0 = straight). `2 * bladeSegments - 1`
@@ -82,17 +87,16 @@ Export glTF (`.glb` / `.gltf`, +Y up) with one object per level:
   water gradually. A clump's colour runs from its own A / B mix through
   `colorB` to `tintColor` as the weight grows (one mask channel carries both
   mixes). The tint does not change where grass grows.
-- **Foliage** (`FoliageType::mesh`): real size. `lodMode` is screen size or
-  distance, with `lodThresholds`. `impostor` adds a baked octahedral impostor as
-  the last level (`meshLevels` mesh levels before it: 1 = LOD0, then the
-  impostor from `lodThresholds.x`, worth it for heavy trees such as the
-  savanna's 12k-triangle acacias), and `autoLods` simplifies one-level
-  meshes. Without a cooked impostor, the bake is kept in the impostor cache
-  (`cooked/generated/impostors/`). Both are better
-  cooked: put `{"autoLods": 2, "impostor": true}` in `<mesh>.model` and the
-  levels and impostor are made by `vecook` (or the first run) and read from
-  the cooked model, with no impostor baking at load (docs/03-conventions.md,
-  "Models cook too"). `collision`:
+- **Foliage** (`FoliageType::mesh`): real size. Its levels, when they change and
+  whether it ends in an impostor are the model's settings, `<model>.model`
+  (docs/03-conventions.md, "Models cook too"): `{"autoLods": 2, "impostor": true}`
+  simplifies a one-level mesh and adds a baked octahedral impostor, worth it for
+  heavy trees such as the savanna's 12k-triangle acacias; `lodSwitches` and
+  `meshLevels` say where each takes over (`meshLevels` 1 = LOD0, then the
+  impostor). `vecook` or the first run makes them. Everything that uses the
+  model follows, and the editor's Preview window shows the result.
+  Older projects: `python tools/convert_lods.py <project>/assets` moves what
+  foliage, grass and splines said into the models. `collision`:
   Auto (the `_COL` nodes), a primitive sized by `colliderSize`, or the convex
   hull of LOD0.
 - The log says what was found, e.g. `FoliageType 'Plants': 1 variant(s) from
@@ -128,6 +132,13 @@ the same GameObject:
     along it over `smoothing` m, so point heights don't matter; off, the
     spline's own height (ramps, causeways, cuttings). `heightOffset` sinks or
     raises it (a riverbed: negative, with a wide falloff).
+  - Where it crosses a river or lake it goes through: the ground keeps the
+    water's bed (a ford), and the road comes down to it on both sides. For a
+    bridge, end the road on each bank.
+  - `landTint` (0..1) gives the surface some of the land's colour beside it
+    (the biomes' and sub-biomes' ground there), so that one road suits the
+    savanna and the jungle. It is a tint, not a blend of textures: the road keeps
+    its own detail. The material needs `vertexColorWeight` 1.
   - `biome` paints a terrain biome under it (blending out over `biomeFalloff`).
   - `material` lays a surface mesh over it (UV u across, v along every
     `uvLength` m) for edges sharper than the terrain's 2 m samples. Its
@@ -295,42 +306,53 @@ animals that follow a spline together, keep clear of the bed, the banks and
 the hills, and flee from `FlockThreat`s and shots. See
 [26-wildlife.md](26-wildlife.md).
 
-### Sub-biomes: variations inside a biome
+### Sub-biomes: what is different in some places of a biome
 
 A biome decides the ground and what grows there. A **sub-biome**
-(`TerrainSubBiome`) varies that inside an area without replacing the biome:
-under powerlines it is still savanna, but no trees grow and the grass is kept
-short. It is a `.subbiome` file, which scenes share; the Terrain lists the
-ones it uses (`"subBiomes": [{"asset": "biomes/Powerline corridor.subbiome"}]`):
+(`TerrainSubBiome`) overrides part of that in some places and leaves the rest: an
+oasis or a salt flat in a desert, a clearing in the savanna, the mown land under a
+powerline, a river's bank. The biome itself stays, so what goes by it (ambience, the
+plants the sub-biome doesn't mention) goes on. A place with nothing in common with
+its surroundings is a biome of its own. It is a `.subbiome` file, which scenes share;
+the Terrain lists the ones it uses (`"subBiomes": [{"asset": "biomes/Oasis.subbiome"}]`):
 
 ```json
-{"version": 1, "name": "Powerline corridor", "foliage": 0, "layers": "Rocks:1, Boulders:1, Bushes:0.3",
- "grass": 1, "grassHeight": 0.45,
- "extraFoliage": [{"type": "foliage/Aloes.foliage", "density": 0.5}]}
+{"version": 1, "name": "Oasis", "parent": "Desert",
+ "ownGround": true, "color": [0.2, 0.35, 0.1], "material": {"albedo": "textures/grass_soil.png", "size": 3},
+ "foliage": [{"type": "*", "times": 0}, {"type": "foliage/Palms.foliage", "density": 0.8}],
+ "grass":   [{"type": "*", "times": 1, "height": 1.5}, {"type": "grass/Reeds.grass", "density": 0.4}]}
 ```
 
-- `foliage` multiplies every foliage layer's density inside; `layers` gives
-  per-plant factors that win over it (the names of the `.foliage` files).
-- `grass` / `grassHeight` multiply grass density and height.
-- **Laying it:** a `TerrainMask` component names the sub-biome. On an object
-  with a Spline it is a corridor `width` wide (the powerline's); without, a
-  circle of `radius` (a clearing). Both fade out over `falloff`, scaled by
-  `strength`. Several masks can lay the same sub-biome; overlapping
-  sub-biomes multiply.
-- `extraFoliage` / `extraGrass` list plants with a density that is added to
-  what the biome gives them there: new ones in a riverbank, or with a density
-  below 0 less of one.
-- Moving or editing a mask refreshes only the vegetation around it.
+- **Plants** (`foliage`, `grass`): an entry per plant, and `"*"` for all without one.
+  `density` is how dense the plant is here whatever the biome says, so one the biome
+  doesn't have grows here only; `times` multiplies what the biome gives it. `"*"` only
+  takes `times`. `{"type": "*", "times": 0}` replaces the biome's plants altogether: alone it
+  is a bare clearing. `height` makes grass taller or shorter. No list: no difference.
+- **Ground** (`ownGround`): the fields a biome has for its look, `material` included, blended
+  in over the biome's. Without it the ground is the biome's.
+- **Where it lies:**
+  - a `TerrainMask` component names it. On an object with a Spline it is a corridor
+    `width` wide (the powerline's); without, a circle of `radius` (a clearing). Both fade out
+    over `falloff`, scaled by `strength`. Several masks can lay the same sub-biome.
+    (With `biome` instead it lays a whole biome there, over what the land has: a patch
+    of jungle in the savanna. Test: `world.biome_mask`.)
+  - a river's or lake's `bankSubBiome` lays it along the shore.
+  - by itself, with `coverage` above 0: a biome's placement rules (`minHeight`, `maxHeight`,
+    `maxSlope`, noise patches).
+  - `parent` names the biome it is part of: whatever lays it, it lies only there and fades
+    out with that biome. Empty: in every biome.
+- Where several overlap, they apply in the Terrain's order, the later ones over the earlier.
+- Moving or editing a mask refreshes only the ground and plants around it; a changed
+  file makes the terrain anew.
 - The editor draws a mask's corridor or circle in purple. The Terrain logs a
-  mask naming a sub-biome it doesn't define.
+  mask naming a sub-biome it doesn't define, and a `parent` it doesn't have.
+- In code: `TerrainData::subBiomeWeight`, `foliageDensity`, `grassDensity`; `Terrain::spread`
+  for how much of a biome, a sub-biome or a plant is expected at a point.
+- Files of earlier versions (`layers`, `grassHeight`, `extraFoliage`, a number for `foliage`)
+  are still read; saving writes them as above.
+- Test: `world.sub_biomes`.
 
 ![Powerline corridor sub-biome](screenshots/spline_powerline_subbiome.png)
-
-This is the overlay half of a terrain workflow: biomes come from rules
-(height, slope, noise) and painting; sub-biomes come from areas laid on top.
-Rule-driven sub-biomes (by slope, height or distance to water: scree under
-cliffs, reeds at shores) would fit the same definitions as another source of
-weights.
 
 Savanna: a paddock fence east of the camp (a closed spline, posts and two
 rails), a powerline from the south-east to the camp, a dirt road west from
@@ -347,7 +369,7 @@ a few bushes, rocks kept, grass at 45 % height. Tests: `world.spline`,
 `tools/foliage/` generates the trees and plants the Savanna scene uses as
 glTF files (`models/foliage/*.gltf`, textures in `textures/foliage/`): LOD0-2
 nodes per variant, `_COL` trunk hulls, stumps for the `Stump` state; the
-engine adds an impostor (`impostor: true` on the FoliageType). Leaves carry
+engine adds an impostor (`"impostor": true` in the `.model` files). Leaves carry
 `KHR_materials_diffuse_transmission`, which the model loader turns into
 `StandardMaterial::setTranslucency` (backlit leaves; `RendererSettings::translucency`
 switches it off globally). See `tools/foliage/README.md` for the generator,
@@ -362,6 +384,15 @@ the reference height. The bend grows with (height / reference)², so trunks
 stay planted; each instance gets its own phase, and gusts follow the wind
 slot's gustiness (`frame.globalParams[0]`). Shadows bend the same way, and
 the sway is in the motion vectors, so TAA and DLSS keep swaying leaves sharp.
+
+The wind is each layer's own, also where layers use the same `.material` file
+or model: it goes on a copy of the material (`StandardMaterial::windCopy`),
+one per wind and height, so a palm and a knee-high herb can share a leaf
+atlas. A copy follows the material it was made from: editing the file shows
+on every plant. It adds no draw calls (a layer's variants are drawn on their
+own anyway). The shared material itself stays still, for props that use it.
+A state's meshes sway with the plant where they use its materials, by the
+plant's height, so a stump hardly moves.
 
 That bend moves a plant as one piece. A model says which of its parts move
 on their own with **painted wind weights**, four values a vertex
@@ -548,7 +579,8 @@ ray-traced shadows use the still mesh.
   `"moisture:0.75..1"` or `"slope:0..0.3, waterDistance:0..80~20"`: each map
   within [low, high] keeps the candidate, fading out over `~soft` (default a
   tenth of the range) beyond; units are the map's (metres for
-  waterDistance). Savanna: fever trees grow on wet ground (`moisture:0.75..1`:
+  waterDistance). A `!` in front turns a rule round: `"!moisture:0.7..1"` keeps
+  the plant off wet ground. All rules must hold; the editor has a row for each. Savanna: fever trees grow on wet ground (`moisture:0.75..1`:
   river banks, lake shores, the swamp), acacias on dry (`moisture:0..0.75`).
   Foliage cooking stamps include the maps of the cells' area. **See them**:
   F1 > World maps (each map as a picture around the camera or over the whole
@@ -706,7 +738,7 @@ ray-traced shadows use the still mesh.
   files. A file changed on disk is reloaded within half a second, and the
   ground or only the plants follow.
 - **In the editor:** the Tools panel of a selected terrain has **Biomes** and
-  **Sub-biomes** (add or make a file, order, take off). **Edit**, or a double
+  **Sub-biomes** (add or make a file, order, take off), and **Show where it grows**. **Edit**, or a double
   click in the Assets panel, opens a file: changes apply live, in every
   scene that uses it, and are marked unsaved (`*`) until **Save** writes the
   file; **Revert** drops them, and is the way back since asset edits have no

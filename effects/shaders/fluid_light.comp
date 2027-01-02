@@ -1,0 +1,59 @@
+#version 460
+// Light inside the smoke, on coarser grids than the smoke's own.
+//   mode 0  how much smoke (optical depth) lies towards the sun (x) and the
+//           sky above (y).                src.x = matter
+//   mode 1  the fire's own light spreading through the smoke: one step of
+//           diffusion on top of last time's. rgb = light, a = smoke and fire in the
+//           cell (0 = empty: the picture skips it). src = matter, last time's
+#include "fluid.glsl"
+#include "fluid_look.glsl"
+
+float smokeAt(vec3 uvw) { return fluidInside(uvw) > 0.0 ? fluidRead(pc.src.x, uvw).x : 0.0; }
+
+float depthTowards(vec3 uvw, vec3 dir, int steps, float first)
+{
+    vec3 box = vec3(fluidCells()) * pc.cell;
+    float at = 0.0, len = first, sum = 0.0;
+    for (int i = 0; i < steps; ++i) {
+        sum += smokeAt(uvw + dir * (at + len * 0.5) / box) * len;
+        at += len;
+        len *= 1.35;
+    }
+    return sum * fluid.fading.z;
+}
+
+vec3 glowAt(ivec3 c)
+{
+    if (any(lessThan(c, ivec3(0))) || any(greaterThanEqual(c, fluidCells()))) return vec3(0.0);
+    return fluidFetch(pc.src.y, c).rgb;
+}
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID);
+    if (fluidOutside(c)) return;
+    vec3 uvw = fluidUvw(c);
+    if (pc.mode == 0u) {
+        float sun = fluid.sun.w > 0.0 ? depthTowards(uvw, fluid.sun.xyz, 12, pc.cell) : 0.0;
+        float sky = depthTowards(uvw, vec3(0.0, 1.0, 0.0), 6, pc.cell * 1.5);
+        imageStore(veStorage3D[pc.dst], c, vec4(sun, sky, 0.0, 0.0));
+        return;
+    }
+    // The average of the 4^3 finer cells here: eight taps between them.
+    vec3 emitted = vec3(0.0);
+    float smoke = 0.0, stuff = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        vec3 o = (vec3(i & 1, (i >> 1) & 1, i >> 2) - 0.5) * 0.5 / vec3(fluidCells());
+        vec4 m = fluidRead(pc.src.x, uvw + o);
+        smoke += m.x * 0.125;
+        stuff += (m.x + m.y) * 0.125;
+        emitted += fluidGlow(m.y) * min(m.x + m.z, 1.0) * 0.125;
+    }
+    float through = exp(-smoke * fluid.fading.z * pc.cell * 0.25);
+    vec3 light = vec3(0.0);
+    if ((pc.flags & FLUID_RESET) == 0u)
+        light = (glowAt(c + ivec3(1, 0, 0)) + glowAt(c - ivec3(1, 0, 0)) + glowAt(c + ivec3(0, 1, 0)) +
+                 glowAt(c - ivec3(0, 1, 0)) + glowAt(c + ivec3(0, 0, 1)) + glowAt(c - ivec3(0, 0, 1))) / 6.0;
+    light = light * through * 0.94 + emitted * fluid.tint.rgb * fluid.fading.w * 0.08;
+    imageStore(veStorage3D[pc.dst], c, vec4(light, stuff));
+}

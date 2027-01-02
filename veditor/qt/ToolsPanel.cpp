@@ -2,11 +2,13 @@
 // its fields. The brushes and point editing work with the mouse in the view;
 // here is what they are set to. Each kind of object adds its own part.
 
+#include "Biomes.hpp"
 #include "Form.hpp"
 #include "Picker.hpp"
 #include "Shell.hpp"
 #include "TerrainMapsForm.hpp"
 
+#include <ve/assets/DataAsset.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/editor/Editor.hpp>
 #include <ve/scene/Components.hpp>
@@ -25,6 +27,8 @@
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
+#include <optional>
+#include <set>
 
 namespace veditor {
 
@@ -97,12 +101,96 @@ std::string growsOf(std::initializer_list<const std::vector<ve::BiomePlant>*> li
     return grows;
 }
 
+/// "Clearing" -> "own ground, only Aloes, no grass": what it makes different.
+std::string changesOf(const ve::TerrainSubBiome& s)
+{
+    std::string out = s.parent.empty() ? "" : "in " + s.parent;
+    const auto add = [&out](const std::string& what) { out += (out.empty() ? "" : ", ") + what; };
+    if (s.ownGround) add("own ground");
+    for (const bool grass : {false, true}) {
+        const auto& rules = grass ? s.grass : s.foliage;
+        std::string names;
+        bool all = false;
+        for (const ve::SubBiomePlant& p : rules) {
+            if (p.type == "*") all = true;
+            else names += (names.empty() ? "" : ", ") + std::filesystem::path(p.type).stem().string();
+        }
+        const std::string kind = grass ? "grass" : "foliage";
+        if (replacesPlants(rules)) add(names.empty() ? "no " + kind : "only " + names);
+        else if (!names.empty()) add("other " + names);
+        else if (all) add("other " + kind);
+    }
+    return out;
+}
+
+/// Everything whose place can be shown on the ground, with its name in the list.
+std::vector<std::pair<std::string, std::optional<ve::EditorTools::Spread>>> spreads(const ve::Terrain& terrain)
+{
+    using What = ve::Terrain::Spread;
+    std::vector<std::pair<std::string, std::optional<ve::EditorTools::Spread>>> out{{"Nothing", std::nullopt}};
+    const auto add = [&out](const char* kind, What what, const std::string& name) { out.push_back({std::string(kind) + ": " + name, ve::EditorTools::Spread{what, name}}); };
+    for (const ve::TerrainBiome& b : terrain.biomes) add("Biome", What::Biome, b.name);
+    for (const ve::TerrainSubBiome& s : terrain.subBiomes) add("Sub-biome", What::SubBiome, s.name);
+    std::set<std::string> foliage, grass;
+    const auto stem = [](const std::string& path) { return std::filesystem::path(path).stem().string(); };
+    for (const ve::TerrainBiome& b : terrain.biomes) {
+        for (const ve::BiomePlant& p : b.foliage) foliage.insert(stem(p.type));
+        for (const ve::BiomePlant& p : b.grass) grass.insert(stem(p.type));
+    }
+    for (const ve::TerrainSubBiome& s : terrain.subBiomes) {
+        for (const ve::SubBiomePlant& p : s.foliage) if (p.type != "*") foliage.insert(stem(p.type));
+        for (const ve::SubBiomePlant& p : s.grass) if (p.type != "*") grass.insert(stem(p.type));
+    }
+    for (const std::string& n : foliage) add("Foliage", What::Foliage, n);
+    for (const std::string& n : grass) add("Grass", What::Grass, n);
+    return out;
+}
+
+/// Whether a plant goes by the terrain's maps (its `environment`).
+bool needsMaps(const ve::Terrain& terrain, const ve::EditorTools::Spread& spread)
+{
+    using What = ve::Terrain::Spread;
+    if (spread.what != What::Foliage && spread.what != What::Grass) return false;
+    const auto asks = [&](const std::string& path) {
+        return std::filesystem::path(path).stem().string() == spread.name && !ve::DataAssets::get(path)->value("environment", std::string()).empty();
+    };
+    const bool grass = spread.what == What::Grass;
+    for (const ve::TerrainBiome& b : terrain.biomes)
+        for (const ve::BiomePlant& p : grass ? b.grass : b.foliage)
+            if (asks(p.type)) return true;
+    for (const ve::TerrainSubBiome& s : terrain.subBiomes)
+        for (const ve::SubBiomePlant& p : grass ? s.grass : s.foliage)
+            if (p.type != "*" && asks(p.type)) return true;
+    return false;
+}
+
+void addSpread(Shell& shell, const ve::Terrain& terrain, Form& form)
+{
+    ve::Editor& ed = shell.editor();
+    form.addSection("Show where it grows");
+    const auto all = spreads(terrain);
+    std::vector<std::string> names;
+    for (const auto& s : all) names.push_back(s.first);
+    form.addValue(choice("Show", "spread", std::move(names),
+                         [&ed, all] {
+                             const auto at = std::find_if(all.begin(), all.end(), [&](const auto& s) { return s.second == ed.tools().spread; });
+                             return at == all.end() ? 0 : int(at - all.begin());
+                         },
+                         [&ed, all](int i) { ed.tools().spread = all[size_t(std::clamp(i, 0, int(all.size()) - 1))].second; }));
+    form.addText([&ed] { return ed.tools().spread ? QString::fromStdString(ed.spreadStatus()) : QString(); });
+    form.addText([&ed] { return ed.tools().spread ? QString("Yellow: fully. Blue: a little. Dark: not at all.") : QString(); });
+    form.addText([&shell, &ed] {
+        const auto* t = selectedAs<ve::Terrain>(shell);
+        return t && ed.tools().spread && !t->maps() && needsMaps(*t, *ed.tools().spread) ? QString("It has environment rules, which count once the terrain's maps are baked (below).") : QString();
+    }, true);
+}
+
 /// Buttons that add a file to the terrain: one there is, or a new one.
 void addFileButtons(Shell& shell, Form& form, const char* what, const char* extension, void (*add)(Shell&, const std::string&))
 {
     form.addButtons({{QString("Add a %1...").arg(what), "A file, which other scenes may use too",
                       [&shell, what, extension, add] {
-                          if (const auto path = pickAsset(&shell, shell.editor(), QString("Add a %1").arg(what), extension)) add(shell, *path);
+                          if (const auto path = pickAsset(&shell, shell, QString("Add a %1").arg(what), extension)) add(shell, *path);
                       }},
                      {QString("New %1...").arg(what), "Makes a new file and adds it", [&shell, extension, add] {
                           const std::string path = askNewAsset(shell, extension);
@@ -156,8 +244,10 @@ void fillTerrain(Shell& shell, GameObject& object, Form& form)
                       },
                       [edited] { return edited() > 0; }}});
 
+    addSpread(shell, *terrain, form);
+
     form.addSection("Biomes");
-    form.addHint("Files that scenes share. The first one fills whatever the others leave; later ones lie over earlier ones.");
+    form.addHint("Files that scenes share. The first one fills whatever the others leave; later ones lie over earlier ones. Lay puts an area of one where you want it.");
     const size_t count = terrain->biomes.size();
     for (size_t i = 0; i < count; ++i) {
         const ve::TerrainBiome& b = terrain->biomes[i];
@@ -173,7 +263,8 @@ void fillTerrain(Shell& shell, GameObject& object, Form& form)
             });
         };
         form.addItem(color, text(b.name), text(growsOf({&b.foliage, &b.grass})),
-                     {{"Edit", "Opens " + text(b.asset) + ", which every scene shares", [&ed, path = b.asset] { ed.openAsset(path); }},
+                     {{"Lay", "Makes an area of it in front of the camera, over what the land has there: a TerrainMask, to move and resize", [&ed, name = b.name] { ed.createBiomeArea(name); }},
+                      {"Edit", "Opens " + text(b.asset) + ", which every scene shares", [&ed, path = b.asset] { ed.openAsset(path); }},
                       {QString(QChar(0x2191)), "Earlier: under the others", [swap, i] { swap(i - 1); }, [i] { return i > 0; }},
                       {QString(QChar(0x2193)), "Later: over the others", [swap, i] { swap(i + 1); }, [i, count] { return i + 1 < count; }},
                       {QString(QChar(0x00d7)), "Takes it off this terrain", [&shell, i] {
@@ -186,11 +277,12 @@ void fillTerrain(Shell& shell, GameObject& object, Form& form)
     addFileButtons(shell, form, "biome", ".biome", addBiome);
 
     form.addSection("Sub-biomes");
-    form.addHint("What grows changes where a TerrainMask, a river or a lake lays one: a clearing, a bank.");
+    form.addHint("What is different in some places of a biome: a clearing, an oasis, a river's bank. Lay one in front of the camera, name it in a river or a lake, or give it a coverage to lie by itself.");
     for (size_t i = 0; i < terrain->subBiomes.size(); ++i) {
         const ve::TerrainSubBiome& s = terrain->subBiomes[i];
-        form.addItem(QColor(0x70, 0xb8, 0xc0), text(s.name), text(growsOf({&s.extraFoliage, &s.extraGrass})),
-                     {{"Edit", "Opens " + text(s.asset) + ", which every scene shares", [&ed, path = s.asset] { ed.openAsset(path); }},
+        form.addItem(QColor(0x70, 0xb8, 0xc0), text(s.name), text(changesOf(s)),
+                     {{"Lay", "Makes an area of it in front of the camera: a TerrainMask, to move and resize", [&ed, name = s.name] { ed.createSubBiomeArea(name); }},
+                      {"Edit", "Opens " + text(s.asset) + ", which every scene shares", [&ed, path = s.asset] { ed.openAsset(path); }},
                       {QString(QChar(0x00d7)), "Takes it off this terrain", [&shell, i] {
                            changeTerrain(shell, "Remove sub-biome", [i](ve::Terrain& t) {
                                if (i < t.subBiomes.size()) t.subBiomes.erase(t.subBiomes.begin() + std::ptrdiff_t(i));
@@ -210,7 +302,7 @@ std::string terrainState(Shell& shell, GameObject& object)
         const glm::ivec3 c(b.color * 255.0f);
         s += "\n" + b.name + ":" + b.asset + ":" + std::to_string(c.r << 16 | c.g << 8 | c.b) + growsOf({&b.foliage, &b.grass});
     }
-    for (const ve::TerrainSubBiome& b : terrain->subBiomes) s += "\n" + b.name + ":" + b.asset + growsOf({&b.extraFoliage, &b.extraGrass});
+    for (const ve::TerrainSubBiome& b : terrain->subBiomes) s += "\n" + b.name + ":" + b.asset + changesOf(b);
     return s;
 }
 

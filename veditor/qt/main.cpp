@@ -3,7 +3,7 @@
 //   veditor                          choose a project: new, open, recent
 //   veditor <folder | game.veproject>  open it
 //   veditor --new <folder> [name]    make a project without opening it
-//   veditor --mcp [on | off]         whether AI agents may work the editor (docs/30-ai-agents.md)
+//   veditor --mcp [on | off]         whether AI agents may work the editor (docs/33-ai-agents.md)
 //   veditor --package <folder> [out]  make the game to give away (default <folder>/builds/<name>)
 //
 // One project per process: the asset folders are fixed when the Engine starts, so
@@ -14,6 +14,7 @@
 #include "AgentTest.hpp"
 #include "AutoTest.hpp"
 #include "CommandLine.hpp"
+#include "EffectTest.hpp"
 #include "PanelTest.hpp"
 #include "Projects.hpp"
 #include "Session.hpp"
@@ -42,6 +43,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
+bool effectTest() { return ve::env::get("VEDITOR_AUTOTEST").value_or("") == "effects"; }
 bool panelTest() { return ve::env::get("VEDITOR_AUTOTEST").value_or("") == "panels"; }
 
 /// Runs the editor on a project until it's closed.
@@ -73,6 +75,7 @@ std::optional<fs::path> runProject(ve::GameProject project)
     addAgentTools(*agents, *shell);
     if (agentTest()) startAgentTest(*agents, *shell);
     else if (panelTest()) startPanelTest(*shell);
+    else if (effectTest()) startEffectTest(*shell);
     else startAutoTest(*engine, *session);
     if (!agentTest()) agents->start();
 
@@ -133,5 +136,6 @@ int main(int argc, char** argv)
         std::cerr << "Fatal error: " << e.what() << '\n';
         return EXIT_FAILURE;
     }
+    if (effectTest()) return veditor::effectTestResult();
     return veditor::agentTest() ? veditor::agentTestResult() : panelTest() ? veditor::panelTestResult() : veditor::autoTestResult();
 }

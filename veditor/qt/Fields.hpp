@@ -8,10 +8,24 @@
 #include <QWidget>
 
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace veditor {
 
-class Shell;
+/// What a field's widget asks of the program it is in.
+class FieldHost {
+public:
+    virtual ~FieldHost() = default;
+    /// The project's asset files with one of these extensions, sorted ("" = all). Empty until the folders were read.
+    /// @param extensions ".png .jpg"
+    virtual std::vector<std::string> assetsOf(const std::string& extensions) = 0;
+    /// Whether goTo() leads somewhere for this kind of file ("" = no file yet: whether it does for any).
+    virtual bool canGoTo(const std::string& path) const = 0;
+    /// Shows an asset file where it is edited.
+    /// @param from the widget that asked
+    virtual void goTo(const std::string& path, const QWidget* from) = 0;
+};
 
 /// A number: type it, turn the wheel over it when it has the keyboard, or drag it sideways.
 class NumberBox : public QDoubleSpinBox {
@@ -73,7 +87,7 @@ private:
 };
 
 /// The widget for a field's kind.
-FieldWidget* makeFieldWidget(Shell& shell, const ve::FieldInfo& field);
+FieldWidget* makeFieldWidget(FieldHost& host, const ve::FieldInfo& field);
 /// The one for a vec3 with X, Y and Z (a transform's position...).
 /// @param speed how much a pixel of dragging changes a value
 FieldWidget* makeVectorWidget(int size, float speed, float min = 0.0f, float max = 0.0f);

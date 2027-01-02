@@ -495,6 +495,10 @@ if (auto hit = physics().raycast(eye, dir, 100.0f))
   spawned ones can be moved with `decals().setTransform(handle, world)`.
 - Normal and mask textures must load as Normal / Data: name them `*_normal` /
   `*_mask` or give them a `.texture` file (see "Import assets").
+- **A mesh as the decal** (a road marking, a stain with an outline, a crack modelled by hand): give the
+  mesh a material in Ground mode (`"mode": "Ground"`, `StandardMaterial::Mode::Ground`). It blends over
+  what it lies on and casts no shadow, and a depth bias keeps it from flickering, so it may lie exactly in the
+  surface. A shader of your own gets the same with `ShaderDesc::depthBias`. Test: `render.mesh_decal`.
 
 ### Fake depth: parallax occlusion (materials and decals)
 
@@ -727,8 +731,35 @@ ctx.fullscreen({{r.sceneColor()}}, m_apply, ApplyPush{graph().sampled(m_half)});
 ### Global shader parameters
 
 `renderer.setGlobalParam(i, vec4)` appears as `frame.globalParams[i]` in every
-shader. Slots 0–3 are used by `ve_effects` (wind, weather, sun, sun colour;
-see `vfx.glsl`). Games should use 4–7.
+shader. There are 16. Slots 0–9 are used by `ve_effects` (wind, weather, sun, ripples, wakes;
+see `vfx.glsl`). Games should use 10–15.
+
+### A kind of asset of your own: items, weapons, recipes
+
+Data that several objects or scenes share is a file, not fields of a component. Register a plain
+struct with an extension, in the engine or in a game's `code/`:
+
+```cpp
+struct Weapon { float damage = 10.0f; std::string model; };
+
+VE_REGISTER_TYPE(Weapon, "Weapon")
+{
+    t.category("Gameplay").asset({.extension = ".weapon", .title = "Weapon"});
+    t.field("damage", &Weapon::damage).range(0.0f, 500.0f);
+    t.field("model", &Weapon::model).assets(".gltf .glb");
+}
+```
+
+The editor then has Assets > New > Gameplay > Weapon, shows the files in the Assets panel and edits
+them in the Asset panel. A component names one by its path and reads it where it uses it:
+
+```cpp
+t.field("weapon", &Archer::weapon).assets(".weapon");              // std::string weapon;
+const float damage = ve::assetData<Weapon>(weapon)->damage;        // never null; follows the file
+```
+
+`.mood` and `.ambience` (docs/07-audio.md) are made this way. Tests: `assets.data_types`, `code` in
+`tools/test_editor.py`.
 
 ### Import assets
 
@@ -812,6 +843,8 @@ as they are.
   "lodMaxError": 0.08,        // allowed deviation (relative to the size), doubles per level
   "lodFaceted": false,        // low-poly flat-shaded art: keep it faceted
   "impostor": true,           // an octahedral impostor of LOD0 as the last level (foliage)
+  "lodSwitches": [0.10, 0.035, 0.012], // LOD0 until this size, LOD1 until, LOD2 until: shares of half the screen's height its bounding radius covers
+  "meshLevels": 3,            // with an impostor: mesh levels before it (1 = LOD0, then the impostor)
   "impostorFrames": 12, "impostorResolution": 128, "impostorAlphaCutoff": 0.45,
   "impostorBackground": [0.3, 0.3, 0.3],   // colour of empty atlas texels: near the model's average
   "materials": { "Bark": "materials/acacia_bark.material" }   // slot (Blender material name) -> material file
@@ -821,8 +854,10 @@ as they are.
 (No comments in the real file.) `impostorFrames` (2-32, default 12) and
 `impostorResolution` (16-512, default 256) set the atlas size, `frames` x
 `resolution` texels a side: 12 x 256 is 25 MB of video memory a model, 12 x 128
-6 MB. They count for impostors baked when a scene loads too (foliage, splines),
-without `"impostor": true`. A material slot's file is, in order: the
+6 MB. These settings are the only place for levels and impostors: plants, grass and
+things along splines all follow their model's, and are made anew when it is saved
+(`lodSwitches` and `meshLevels` need no cooking). The editor's Preview window shows
+where each level takes over (docs/05-editor.md). A material slot's file is, in order: the
 `.model` remap, the material's `material` custom property,
 `materials/<name>.material`, else the glTF's own values. Material files stay
 live (the cooked model references them); impostors are rendered with them,
@@ -933,6 +968,16 @@ meanwhile): split big work into several steps, or do it on the job pool and
 report it with a load task. Objects spawned while loading start a few per
 frame (a time budget), so a heavy `start()` delays only itself.
 
+### Effects: sparks, splashes, hits
+
+```cpp
+#include <vfx/EffectPlayer.hpp>
+vfx::play("effects/bullet_hit.effect", hit->point, {.direction = hit->normal});
+```
+
+The files are made in the editor; layers and modules of your own are classes you register:
+[31-effect-files.md](31-effect-files.md).
+
 ### Fire (campfires, torches)
 
 ```cpp
@@ -948,11 +993,11 @@ Smoke and sparks are `ParticleEmitter`s on top (see the sandbox's
 `Campfire`). An emitter can also stand in a scene file as a component: every
 number of `ParticleSettings` is a field, `"sprite": "Smoke"` draws noisy puffs,
 and `"prewarm": 30` starts it as if it had been running for 30 s, so smoke
-already stands over a chimney when the level begins (its `texture` and `blend`
-are set from code). `temperature` < 1 gives a lazier, redder fire; more `layers`
-gives a fuller one. `haze` (0 = off) sets the heat shimmer above the flames;
-the sandbox uses 1 for the campfire and 0.6 for torches. Everything is
-editable in the editor's inspector.
+already stands over a chimney when the level begins. `temperature` < 1 gives a
+lazier, redder fire; more `layers` gives a fuller one. `haze` (0 = off) sets the
+heat shimmer above the flames; the sandbox uses 1 for the campfire and 0.6 for
+torches. Everything is editable in the editor's inspector. For more than that,
+**Turn into an effect file** there and go on in the effect editor.
 
 ### Animated characters (skinned glTF)
 
@@ -1427,6 +1472,9 @@ chain.impostor = true;                                        // last level
 desc.lods = ve::buildLodChain(renderer, std::move(chain));
 ```
 
+For a variant of a loaded model, `ve::lodChainOf(renderer, variant, name)` fills
+that in from the model's `.model` settings.
+
 Custom material shaders: forward `veInstanceLodFade()` in a `flat` varying and
 call `veLodDither(fade)` at the start of the fragment shader to get crossfades
 (see `standard.vert/frag`).
@@ -1503,9 +1551,8 @@ pickups.focus = &player;                         // default: the main camera
 ### Interactive foliage: chop trees, pick fruit
 
 The engine keeps per-instance state; what it means is up to the game (the
-stumps below are the demo game's). A state's model gets no impostor from the
-type's `impostor`: it is drawn as a mesh at every distance, so give it LODs if
-it is heavy.
+stumps below are the demo game's). A state's model has levels and an impostor
+by its own settings (`<model>.model`), as any model.
 ```cpp
 // Scene file (FoliageType): an extra look, and promotion near the player.
 //   "states": "Stump = acacia stump",        // MeshLibrary name or glTF path(s)

@@ -63,7 +63,7 @@ os.makedirs(made, exist_ok=True)
 for o in s["objects"]:
     if o.get("type") != "Terrain":
         continue
-    for key, plants in (("biomes", "foliage"), ("subBiomes", "extraFoliage")):
+    for key, plants in (("biomes", "foliage"), ("subBiomes", "foliage")):
         for b in o["fields"].get(key) or []:
             content = json.load(open(os.path.join(assets, b["asset"]), encoding="utf-8"))
             content.pop(plants, None)
@@ -95,11 +95,11 @@ mkdir -p "$OUT/logs"
 for ((rep = 1; rep <= REPEATS; rep++)); do
     echo "== repeat $rep / $REPEATS"
     for scene in $SCENES; do
-        run "$BIN" base-on "$scene" SAVANNA_BACKLIT=1
-        run "$BIN" base-off "$scene" SAVANNA_BACKLIT=0
-        run "$OUT/bin-notrans" notrans "$scene" SAVANNA_BACKLIT=0
+        run "$BIN" base-on "$scene" VE_TRANSLUCENCY=1
+        run "$BIN" base-off "$scene" VE_TRANSLUCENCY=0
+        run "$OUT/bin-notrans" notrans "$scene" VE_TRANSLUCENCY=0
         # Without discard the leaf cards would be solid quads: a different picture, not comparable.
-        [ "$scene" = camp-noleaves ] && run "$OUT/bin-nodiscard" nodiscard "$scene" SAVANNA_BACKLIT=0
+        [ "$scene" = camp-noleaves ] && run "$OUT/bin-nodiscard" nodiscard "$scene" VE_TRANSLUCENCY=0
     done
 done
 

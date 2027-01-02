@@ -1,0 +1,25 @@
+{
+  "biomeRadius": 25.0,
+  "biomes": "Swamp:1",
+  "bus": "Ambient",
+  "distance": [
+    10.0,
+    35.0
+  ],
+  "fadeTime": 3.0,
+  "fromHour": 18.0,
+  "heightRange": 4.0,
+  "hourFade": 1.0,
+  "interval": [
+    3.0,
+    10.0
+  ],
+  "loop": "audio/ambience/frogs_loop.wav",
+  "oneShots": "",
+  "parameters": "",
+  "pitchVariation": 0.08,
+  "toHour": 7.0,
+  "version": 1,
+  "volume": 0.5,
+  "volumeVariation": 0.3
+}

@@ -14,10 +14,5 @@
   "seed": 63,
   "viewDistance": 110,
   "shadowDistance": 70,
-  "maxInstances": 3865,
-  "lodThresholds": [
-    0.1,
-    0.045,
-    0.0
-  ]
+  "maxInstances": 3865
 }

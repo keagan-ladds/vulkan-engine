@@ -94,6 +94,31 @@ ImagePixels AssetManager::loadPixels(const std::filesystem::path& path) const
     return loadImagePixels(source);
 }
 
+glm::vec3 AssetManager::averageColor(const std::filesystem::path& path) const
+{
+    const std::string key = path.generic_string();
+    if (const auto it = m_averages.find(key); it != m_averages.end()) return it->second;
+    glm::vec3 average(-1.0f);
+    try {
+        const ImagePixels px = loadPixels(path);
+        if (px.width > 0 && px.height > 0) {
+            // In linear light, as the GPU filters the (sRGB) texture down to its last mip.
+            auto lin = [](uint8_t c) {
+                const float s = float(c) / 255.0f;
+                return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
+            };
+            glm::dvec3 sum(0.0);
+            const size_t n = size_t(px.width) * size_t(px.height);
+            for (size_t i = 0; i < n; ++i) sum += glm::dvec3(lin(px.rgba[i * 4]), lin(px.rgba[i * 4 + 1]), lin(px.rgba[i * 4 + 2]));
+            average = glm::vec3(sum / double(n));
+        }
+    } catch (const std::exception& e) {
+        log::warnOnce("Average colour of " + key + ": " + e.what());
+    }
+    m_averages.emplace(key, average);
+    return average;
+}
+
 std::filesystem::path AssetManager::resolve(const std::filesystem::path& path) const
 {
     // Canonical when it's on disk (one key per file: the caches), else
@@ -294,6 +319,7 @@ bool AssetManager::textureLoaded(const std::filesystem::path& path)
 
 bool AssetManager::reloadTexture(const std::filesystem::path& path)
 {
+    m_averages.erase(path.generic_string());
     const std::string key = cacheKey(path);
     auto it = m_textures.find(key);
     if (it == m_textures.end()) return false;
@@ -322,6 +348,14 @@ bool AssetManager::reloadTexture(const std::filesystem::path& path)
 void AssetManager::forgetModel(const std::filesystem::path& path)
 {
     m_models.erase(cacheKey(path));
+    ++m_modelVersions[path.generic_string()];
+}
+
+uint32_t AssetManager::modelVersion(const std::filesystem::path& path) const
+{
+    if (m_modelVersions.empty()) return 0;
+    const auto it = m_modelVersions.find(path.generic_string());
+    return it == m_modelVersions.end() ? 0 : it->second;
 }
 
 std::shared_ptr<Model> AssetManager::loadModel(const std::filesystem::path& path)
@@ -343,7 +377,9 @@ std::shared_ptr<Model> AssetManager::loadModel(const std::filesystem::path& path
     if (auto it = m_models.find(key); it != m_models.end()) return it->second;
     const auto t0 = std::chrono::steady_clock::now();
 
-    const ModelSettings settings = source.empty() ? ModelSettings{} : ModelSettings::forModel(source);
+    ModelSettings settings;
+    if (!source.empty()) settings = ModelSettings::forModel(source);
+    else if (exists(name + ".model")) settings = ModelSettings::forModel(resolve(name + ".model").replace_extension()); // (a packaged game)
     // Texture URIs are relative to the model's folder: an asset path when the
     // model is in the asset folders (works with only cooked textures too).
     const std::filesystem::path modelPath = std::filesystem::path(name).is_absolute() ? source : std::filesystem::path(name);

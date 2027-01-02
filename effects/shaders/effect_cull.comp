@@ -1,0 +1,107 @@
+#version 460
+// @ve-ray-tracing (also built with ray-traced directional shadows: cmake/Shaders.cmake)
+// Lists one effect layer's living particles that the camera sees, each with a
+// key by its distance (counted for effect_sort.comp), and lights them: once per
+// particle, at its middle.
+#define VE_CUSTOM_PUSH_CONSTANTS
+#include "vfx.glsl"
+#include "ve_indoors.glsl"
+#include "effect_sprites.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Push {
+    uvec2 sprites;  // VfxSpriteList
+    uvec2 emitters; // VfxSpritesList
+    uvec2 lit;      // VfxLitList
+    uvec2 counts;   // VfxUints: see effect_sort.comp
+    uvec2 found;    // VfxUints: a sprite (18 bits) and its emitter (14), then its key
+    uvec2 bins;     // VfxUints
+    uint emitter;
+    uint used;
+    uint room;      // of `found`
+} pc;
+
+// Three numbers over 0 that share an exponent: 9 bits each (as VK_FORMAT_E5B9G9R9).
+uint packLight(vec3 c)
+{
+    c = clamp(c, vec3(0.0), vec3(65408.0));
+    float most = max(c.r, max(c.g, c.b));
+    int e = clamp(int(floor(log2(max(most, 1e-9)))) + 16, 0, 31);
+    float scale = exp2(float(24 - e));
+    uvec3 m = min(uvec3(c * scale + 0.5), uvec3(511u));
+    return m.r | m.g << 9 | m.b << 18 | uint(e) << 27;
+}
+
+void light(vec3 P, uint at)
+{
+    VfxLit l;
+    vec3 sun = vec3(0.0);
+    if (frame.lightCounts.x > 0u) sun = lights.directional[0].color.rgb * vfxSunShadow(P);
+    l.sun = packLight(sun);
+    // The lamps: how bright together, and where most of it comes from.
+    vec3 sum = vec3(0.0), from = vec3(0.0);
+    vec4 clip = frame.viewProj * vec4(P, 1.0);
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    bool clustered = lights.clusterParams.z != 0.0 && clip.w > 0.0 && all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
+    uint first = 0u, count = frame.lightCounts.y;
+    if (clustered && count > 0u) {
+        ivec3 c = ivec3(int(uv.x * VE_CLUSTER_X), int(uv.y * VE_CLUSTER_Y),
+                        clamp(int(floor(log(max(clip.w, 1e-3)) * lights.clusterParams.x + lights.clusterParams.y)), 0, VE_CLUSTER_Z - 1));
+        uint v = lights.clusters[(c.z * VE_CLUSTER_Y + c.y) * VE_CLUSTER_X + c.x];
+        first = v >> 9;
+        count = v & 0x1FFu;
+    }
+    for (uint k = 0u; k < count; ++k) {
+        uint i = clustered ? (lights.clusterLights[(first + k) >> 2] >> (8u * ((first + k) & 3u))) & 0xFFu : k;
+        VePointLight L = lights.point[i];
+        vec3 to = L.positionRange.xyz - P;
+        float d = length(to);
+        if (d >= L.positionRange.w) continue;
+        to /= max(d, 1e-3);
+        float r = d / L.positionRange.w, window = 1.0 - r * r * r * r;
+        vec3 c = L.color.rgb * veSpotColor(L, to) * (window * window / (d * d + 1.0)); // (vePointAttenuation)
+        sum += c;
+        from += to * veLuminance(c);
+    }
+    l.lamps = packLight(sum);
+    float len = length(from);
+    l.lampDirection = packSnorm4x8(vec4(len > 1e-6 ? from / len : vec3(0.0, 1.0, 0.0), min(len / max(veLuminance(sum), 1e-6), 1.0)));
+    vec3 open = mix(frame.ambientGround.rgb, veSkyEnvironment(vec3(0.0, 1.0, 0.0), 1.0), 0.6);
+    l.ambient = packLight(veIndoorAmbient(P, vec3(0.0, 1.0, 0.0), open));
+    VfxLitList(pc.lit).l[at] = l;
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.used) return;
+    VfxSprites e = VfxSpritesList(pc.emitters).e[pc.emitter];
+    uint at = e.ids.x + i;
+    VfxSprite p = VfxSpriteList(pc.sprites).s[at];
+    if (p.age >= p.life) return;
+    VfxUints counts = VfxUints(pc.counts);
+    atomicAdd(counts.v[8], 1u);
+    // In view? (A sphere round all of it, against the sides of the picture.)
+    float size = p.size * vfxSizeOverLife(VfxSpritesList(pc.emitters), pc.emitter, p.age / p.life);
+    if (size <= 0.0 && (e.ids.w & VFX_SPRITES_RIBBON) == 0u) return;
+    float reach = size * (e.look.z == VFX_FACE_UPRIGHT ? 2.24 : 1.4143) + (e.look.z == VFX_FACE_MOTION ? 0.5 * e.draw.x * length(p.velocity) : 0.0);
+    if ((e.ids.w & VFX_SPRITES_RIBBON) != 0u) {
+        VfxSprite before = VfxSpriteList(pc.sprites).s[e.ids.x + vfxAlong(e, i, -1)];
+        if (!vfxJoined(before, p)) return; // (the band goes from the one before to this one)
+        reach = distance(before.position, p.position) + 1.5 * max(size, before.size * vfxSizeOverLife(VfxSpritesList(pc.emitters), pc.emitter, before.age / before.life));
+    }
+    vec3 v = (frame.view * vec4(p.position, 1.0)).xyz;
+    float fx = abs(frame.proj[0][0]), fy = abs(frame.proj[1][1]), depth = -v.z;
+    if (depth < -reach) return;
+    if ((abs(v.x) * fx - depth) > reach * sqrt(fx * fx + 1.0) || (abs(v.y) * fy - depth) > reach * sqrt(fy * fy + 1.0)) return;
+    if (e.look.y == VFX_LOOK_LIT || e.look.y == VFX_LOOK_LIQUID) light(p.position, at);
+    uint slot = atomicAdd(counts.v[1], 1u); // (the draw's instance count)
+    if (slot >= pc.room) return;
+    // Further away = a smaller key = drawn earlier. 65536 steps, each 0.02 % further.
+    uint key = 65535u - uint(clamp(log2(max(length(v), 0.05) / 0.05) / 18.0, 0.0, 1.0) * 65535.0);
+    VfxUints found = VfxUints(pc.found);
+    found.v[slot * 2u] = at | pc.emitter << 18;
+    found.v[slot * 2u + 1u] = key;
+    atomicAdd(VfxUints(pc.bins).v[key], 1u);
+}

@@ -15,11 +15,6 @@
     0.8
   ],
   "maxTilt": 0.16,
-  "lodDistances": [
-    7.0,
-    18.0,
-    45.0
-  ],
   "lodBlend": 3.0,
   "sway": 0.7,
   "selfShade": 0.9,

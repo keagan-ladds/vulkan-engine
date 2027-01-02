@@ -169,6 +169,8 @@ void SceneGatherer::setupCamera(Scene& scene, const Inputs& in, CameraData& cam)
     if (Camera* c = scene.mainCamera()) {
         pos = c->transform().position();
         rot = c->transform().rotation();
+        pos += rot * c->viewOffset;
+        if (c->viewTurn != glm::vec3(0.0f)) rot = glm::normalize(rot * glm::quat(c->viewTurn));
         cam.fovY = glm::radians(c->fovDegrees);
         cam.nearPlane = c->nearPlane;
         cam.farPlane = c->farPlane;
@@ -540,7 +542,12 @@ void SceneGatherer::gatherDecals(Scene& scene, const Inputs& in, FrameData& fram
     list.clear();
     frame.decalBoxes.clear();
     const CameraData& cam = frame.camera;
-    if (in.decals) in.decals->update(frame.time); // (expires spawned decals even while they're off)
+    if (in.decals) { // (expires spawned decals even while they're off)
+        in.decals->update(frame.time, [&](uint64_t id) -> const glm::mat4* {
+            const GameObject* o = scene.findById(id);
+            return o ? &o->transform().worldMatrix() : nullptr;
+        });
+    }
 
     // In view and within its draw distance; fades out over the last 15% of it.
     auto consider = [&](const Decal& d, const glm::mat4& world, float opacity, uint64_t order) {

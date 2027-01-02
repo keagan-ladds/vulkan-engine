@@ -1,0 +1,200 @@
+{
+  "duration": 5,
+  "loop": false,
+  "controls": [
+    {
+      "name": "pieces",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "fields": [
+        "Planks.burst",
+        "Chips.burst"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Debris",
+      "name": "Planks",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 20,
+        "life": [
+          3.5,
+          4.8
+        ],
+        "shape": "Splinter",
+        "size": [
+          0.2,
+          0.75
+        ],
+        "color": [
+          0.3,
+          0.19,
+          0.1
+        ],
+        "area": [
+          0.7,
+          0.7,
+          0.7
+        ],
+        "offset": [
+          0,
+          0.45,
+          0
+        ],
+        "spread": 80,
+        "outwards": 0.55,
+        "speed": [
+          2,
+          6.5
+        ],
+        "spin": 600
+      },
+      "modules": []
+    },
+    {
+      "type": "Sprites",
+      "name": "Dust",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 22,
+        "life": [
+          0.7,
+          1.6
+        ],
+        "shape": "Box",
+        "shapeSize": [
+          0.7,
+          0.7,
+          0.7
+        ],
+        "offset": [
+          0,
+          0.4,
+          0
+        ],
+        "spread": 180,
+        "speed": [
+          0.4,
+          1.8
+        ],
+        "weight": 0.02,
+        "drag": 2.5,
+        "look": "Lit",
+        "picture": "Smoke",
+        "size": [
+          0.3,
+          0.7
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.4
+          ],
+          [
+            1,
+            1.5
+          ]
+        ],
+        "color": [
+          [
+            0,
+            0.5,
+            0.4,
+            0.29,
+            0.35
+          ],
+          [
+            1,
+            0.5,
+            0.42,
+            0.33,
+            0
+          ]
+        ]
+      },
+      "modules": []
+    },
+    {
+      "type": "Sprites",
+      "name": "Chips",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 70,
+        "life": [
+          1,
+          2
+        ],
+        "shape": "Box",
+        "shapeSize": [
+          0.6,
+          0.6,
+          0.6
+        ],
+        "offset": [
+          0,
+          0.4,
+          0
+        ],
+        "spread": 180,
+        "speed": [
+          1,
+          6
+        ],
+        "weight": 1,
+        "drag": 0.6,
+        "look": "Lit",
+        "picture": "Leaf",
+        "size": [
+          0.015,
+          0.045
+        ],
+        "color": [
+          [
+            0,
+            0.55,
+            0.38,
+            0.22,
+            1
+          ],
+          [
+            0.85,
+            0.55,
+            0.38,
+            0.22,
+            1
+          ],
+          [
+            1,
+            0.55,
+            0.38,
+            0.22,
+            0
+          ]
+        ],
+        "facing": "Tumbling",
+        "spin": 700,
+        "seeThrough": 0.1
+      },
+      "modules": [
+        {
+          "type": "Collision",
+          "enabled": true,
+          "fields": {
+            "hit": "Bounce",
+            "bounce": 0.25,
+            "friction": 0.5
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,162 @@
+{
+  "duration": 4.0,
+  "loop": true,
+  "controls": [
+    {
+      "name": "pressure",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 2,
+      "fields": [
+        "Jet.speed",
+        "Jet.rate"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Sprites",
+      "name": "Jet",
+      "enabled": true,
+      "start": 0,
+      "length": 4.0,
+      "fields": {
+        "burst": 0,
+        "rate": 112,
+        "life": [
+          0.7,
+          1.5
+        ],
+        "shape": "Disc",
+        "shapeSize": [
+          0.04,
+          0.0,
+          0.04
+        ],
+        "spread": 7,
+        "speed": [
+          3.5,
+          5.5
+        ],
+        "weight": -0.06,
+        "drag": 2.2,
+        "look": "Lit",
+        "picture": "Smoke",
+        "size": [
+          0.12,
+          0.22
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.5
+          ],
+          [
+            0.3,
+            1.1
+          ],
+          [
+            1,
+            3.2
+          ]
+        ],
+        "color": [
+          [
+            0,
+            0.85,
+            0.87,
+            0.9,
+            0.0
+          ],
+          [
+            0.05,
+            0.85,
+            0.87,
+            0.9,
+            0.42
+          ],
+          [
+            0.35,
+            0.85,
+            0.87,
+            0.9,
+            0.2
+          ],
+          [
+            1,
+            0.85,
+            0.87,
+            0.9,
+            0
+          ]
+        ],
+        "spin": 60,
+        "softness": 0.12,
+        "seeThrough": 0.9
+      },
+      "modules": [
+        {
+          "type": "Turbulence",
+          "enabled": true,
+          "fields": {
+            "strength": 3.5,
+            "size": 0.5,
+            "change": 1.2
+          }
+        },
+        {
+          "type": "Wind",
+          "enabled": true,
+          "fields": {
+            "amount": 0.6,
+            "grip": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "type": "Sprites",
+      "name": "Drips",
+      "enabled": true,
+      "start": 0,
+      "length": 4.0,
+      "fields": {
+        "burst": 0,
+        "rate": 6,
+        "life": [
+          0.6,
+          1.2
+        ],
+        "spread": 35,
+        "speed": [
+          0.3,
+          1.2
+        ],
+        "look": "Liquid",
+        "size": [
+          0.01,
+          0.022
+        ],
+        "color": [
+          0.5,
+          0.55,
+          0.6,
+          0.55
+        ],
+        "facing": "Motion",
+        "stretch": 0.02,
+        "softness": 0.005,
+        "roughness": 0.05
+      },
+      "modules": [
+        {
+          "type": "Collision",
+          "enabled": true,
+          "fields": {
+            "hit": "Die"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -13,11 +13,6 @@
   "spacing": 0.38,
   "minHeight": 0.22,
   "maxHeight": 0.42,
-  "lodDistances": [
-    12.0,
-    30.0,
-    70.0
-  ],
   "lodBlend": 5.0,
   "texture": "",
   "alphaCutoff": 0.5,

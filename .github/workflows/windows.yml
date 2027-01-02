@@ -3,6 +3,8 @@
 #   - MinGW-w64 GCC + CMake + Ninja (like w64devkit; MSYS2's UCRT64 here)
 #   - Visual Studio 2022 (MSVC)
 # GitHub's runners have no GPU, so this builds but doesn't run anything.
+# Everything it downloads is pinned to exact content (tools/check_pins.py), and the
+# run's summary gives the SHA-256 of the engine package it uploads.
 # First-party compiler warnings fail the job (the project builds warning-free,
 # docs/04-agent-handoff.md); they're listed in the job summary and the log.
 name: Windows build
@@ -19,7 +21,9 @@ permissions:
   contents: read
 
 env:
-  VULKAN_SDK_VERSION: 1.3.296.0
+  # The version and the installer's SHA-256 (https://vulkan.lunarg.com/sdk/files.json): change them together.
+  VULKAN_SDK_VERSION: 1.4.363.1
+  VULKAN_SDK_SHA256: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
   QT_VERSION: 6.8.3
 
 jobs:
@@ -37,21 +41,23 @@ jobs:
             toolchain: msvc
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # --- Vulkan SDK (headers, loader, glslc) --------------------------------
       - name: Vulkan SDK cache
         id: vulkan-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: C:\VulkanSDK
-          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}-${{ env.VULKAN_SDK_SHA256 }}
       - name: Install the Vulkan SDK
         if: steps.vulkan-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $v = $env:VULKAN_SDK_VERSION
-          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$v/windows/VulkanSDK-$v-Installer.exe" -OutFile vulkan-sdk.exe
+          Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$v/windows/vulkansdk-windows-X64-$v.exe" -OutFile vulkan-sdk.exe
+          $sha = (Get-FileHash vulkan-sdk.exe -Algorithm SHA256).Hash
+          if ($sha -ne $env:VULKAN_SDK_SHA256) { throw "the Vulkan SDK installer isn't the pinned one: SHA-256 $sha" }
           $p = Start-Process -Wait -PassThru -FilePath .\vulkan-sdk.exe `
                -ArgumentList "--root", "C:\VulkanSDK\$v", "--accept-licenses", "--default-answer", "--confirm-command", "install"
           if ($p.ExitCode -ne 0) { throw "Vulkan SDK installer failed: $($p.ExitCode)" }
@@ -66,7 +72,7 @@ jobs:
       # --- MinGW-w64 GCC -------------------------------------------------------
       - name: MSYS2 (GCC, CMake, Ninja)
         if: matrix.toolchain == 'mingw'
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: UCRT64
           update: false
@@ -113,15 +119,16 @@ jobs:
       - name: Qt cache
         if: matrix.toolchain == 'msvc'
         id: qt-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: C:\Qt
-          key: qt-${{ env.QT_VERSION }}-msvc2022_64
+          key: qt-${{ env.QT_VERSION }}-msvc2022_64-${{ hashFiles('.github/aqt-requirements.txt') }}
       - name: Install Qt
         if: matrix.toolchain == 'msvc' && steps.qt-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
-          python -m pip install aqtinstall
+          # (aqt checks Qt's archives against the SHA-256 that download.qt.io publishes.)
+          python -m pip install --require-hashes --only-binary=:all: -r .github/aqt-requirements.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 -O C:\Qt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -134,6 +141,7 @@ jobs:
           cmake --build --preset vs2022-release -- /m /nologo /verbosity:minimal 2>&1 | Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path build-vs\veditor\veditor.exe)) { throw "veditor.exe wasn't built" }
+          if (-not (Test-Path build-vs\veditor\vfxeditor.exe)) { throw "vfxeditor.exe wasn't built" }
       - name: Install the engine package, build the game template against it (MSVC 2022)
         if: matrix.toolchain == 'msvc'
         shell: pwsh
@@ -148,13 +156,35 @@ jobs:
           cmake --build "$env:RUNNER_TEMP\game-pkg\build" --config Release -- /m /nologo /verbosity:minimal 2>&1 | Tee-Object -Append -FilePath build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "$env:RUNNER_TEMP\game-pkg\build\bin\mygame.exe")) { throw "mygame.exe wasn't built against the package" }
-      - name: Upload the engine package (MSVC 2022, Release)
+      - name: Checksums of the package's files
         if: matrix.toolchain == 'msvc'
-        uses: actions/upload-artifact@v4
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/vulkan-engine-msvc"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum --text > ../SHA256SUMS
+          mv ../SHA256SUMS SHA256SUMS
+          sha256sum --check --quiet SHA256SUMS
+      - name: Upload the engine package (MSVC 2022, Release)
+        id: package
+        if: matrix.toolchain == 'msvc'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: vulkan-engine-msvc-release
           path: ${{ runner.temp }}/vulkan-engine-msvc
           if-no-files-found: error
+      - name: Checksum of the download
+        if: matrix.toolchain == 'msvc'
+        shell: bash
+        env:
+          DIGEST: ${{ steps.package.outputs.artifact-digest }}
+        run: |
+          [ -n "$DIGEST" ] || { echo "::error::the upload gave no digest"; exit 1; }
+          {
+            echo "### vulkan-engine-msvc-release.zip"
+            echo "SHA-256 of the download: \`${DIGEST#sha256:}\`"
+            echo
+            echo "Check it with \`Get-FileHash vulkan-engine-msvc-release.zip\`; \`SHA256SUMS\` in it lists its files."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # --- Report --------------------------------------------------------------
       - name: Warnings summary
@@ -171,7 +201,7 @@ jobs:
           if [ "$n" -gt 0 ]; then cat warnings.txt; echo "::error::$n first-party compiler warning(s)"; exit 1; fi
       - name: Upload the build log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-log-${{ matrix.toolchain }}
           path: |

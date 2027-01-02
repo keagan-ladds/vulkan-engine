@@ -1,8 +1,10 @@
 #include "vfx/Fire.hpp"
 
+#include "vfx/Effect.hpp"
 #include "vfx/Vfx.hpp"
 #include "vfx/VolumetricFog.hpp"
 
+#include <ve/core/Engine.hpp>
 #include <ve/gfx/Pipeline.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/Scene.hpp>
@@ -44,9 +46,66 @@ struct HazePush {
 // Fire
 // -----------------------------------------------------------------------------
 
+Fire::Fire() = default;
+Fire::~Fire() = default;
+void Fire::onDestroy() { m_flames = nullptr; }
+
+void Fire::show(bool shown)
+{
+    if (!shown) m_flames = nullptr;
+}
+
 void Fire::update(float dt)
 {
     m_time += dt * speed;
+    if (height <= 0.0f || engine().isServer()) {
+        m_flames = nullptr;
+        return;
+    }
+    const std::array<float, 6> made = {height, radius, intensity, temperature, float(layers), windInfluence};
+    const glm::vec3 at = transform().position();
+    if (!m_flames || made != m_made) {
+        m_made = made;
+        registerTypes(); // (the kinds of layers it is made of)
+        const std::shared_ptr<const EffectFile> file = EffectFile::fromJson(effectOf(*this));
+        if (m_flames) m_flames->setFile(file);
+        else {
+            EffectOptions o;
+            o.size = glm::length(glm::vec3(transform().worldMatrix()[1]));
+            o.seed = seed * 2654435761u | 1u;
+            m_flames = std::make_unique<EffectInstance>(gameObject().scene(), file, at, o);
+            m_flames->step(1.2f); // (it burns already)
+        }
+    }
+    m_flames->options.size = glm::length(glm::vec3(transform().worldMatrix()[1]));
+    m_flames->moveTo(at, glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+    m_flames->step(dt * speed);
+}
+
+ve::Json effectOf(const Fire& f)
+{
+    const float h = f.height, across = f.radius * 1.5f, rate = 6.0f * float(std::clamp(f.layers, 1, 8));
+    const float bright = f.intensity * 0.9f / std::sqrt(float(std::clamp(f.layers, 1, 8)));
+    // Cooler: redder. Hotter: whiter.
+    const float warm = std::clamp(f.temperature, 0.3f, 2.0f);
+    const auto key = [&](float at, float r, float g, float b, float a) {
+        return ve::Json{at, r * bright, g * std::pow(warm, 1.2f) * bright, b * std::pow(warm, 2.5f) * bright, a};
+    };
+    const auto flames = [&](const char* name, float share, glm::vec2 life, glm::vec2 size, float wide, const ve::Json& color, float wind) {
+        const ve::Json fields = {{"burst", 0}, {"rate", rate * share}, {"life", {life.x, life.y}},
+                                 {"shape", "Disc"}, {"shapeSize", {across * wide, 0.02f * h, across * wide}},
+                                 {"spread", 15.0f}, {"speed", {0.05f * h, 0.3f * h}}, {"weight", 0.0f},
+                                 {"look", "Glow"}, {"picture", "Flame"}, {"picturesPerSecond", 28.0f},
+                                 {"facing", "Upright"}, {"stretch", 0.14f}, {"size", {size.x * h, size.y * h}},
+                                 {"sizeOverLife", {{0.0f, 0.4f}, {0.3f, 1.0f}, {0.7f, 0.9f}, {1.0f, 0.5f}}},
+                                 {"color", color}, {"softness", 0.12f * h}};
+        return ve::Json{{"type", "Sprites"}, {"name", name}, {"enabled", true}, {"start", 0.0f}, {"length", 2.0f}, {"fields", fields},
+                        {"modules", ve::Json::array({ve::Json{{"type", "Wind"}, {"enabled", true}, {"fields", {{"amount", wind * f.windInfluence}, {"grip", 1.5f}}}}})}};
+    };
+    const ve::Json tall = {key(0.0f, 1.0f, 0.38f, 0.085f, 0.0f), key(0.15f, 1.0f, 0.38f, 0.085f, 0.75f), key(0.6f, 0.8f, 0.23f, 0.04f, 0.65f), key(1.0f, 0.4f, 0.07f, 0.008f, 0.0f)};
+    const ve::Json low = {key(0.0f, 1.4f, 0.6f, 0.16f, 0.0f), key(0.15f, 1.4f, 0.6f, 0.16f, 0.8f), key(1.0f, 0.6f, 0.12f, 0.016f, 0.0f)};
+    return {{"duration", 2.0f}, {"loop", true}, {"controls", ve::Json::array()},
+            {"layers", {flames("Flames", 1.0f, {0.35f, 0.8f}, {0.7f, 1.2f}, 0.7f, tall, 0.5f), flames("Low flames", 1.2f, {0.3f, 0.6f}, {0.35f, 0.65f}, 1.0f, low, 0.35f)}}};
 }
 
 float Fire::flicker() const
@@ -68,7 +127,7 @@ glm::vec3 Fire::lightJitter() const
 // FirePass
 // -----------------------------------------------------------------------------
 
-FirePass::FirePass() : RenderPass("Fire", ve::RenderStage::Transparent, 52) {} // (after the fog: VolumetricFogPass::front)
+FirePass::FirePass() : RenderPass("Fire", ve::RenderStage::Transparent, 55) {} // (after EffectSpritePass: the haze bends the flames too)
 
 FirePass::~FirePass()
 {
@@ -110,23 +169,18 @@ void FirePass::prepare(ve::FrameData& frame)
     bool fullScreen = false;
     frame.scene->forEach<Fire>([&](Fire& f) {
         if (!f.isActive() || f.height <= 0.0f) return;
-        const int sheets = std::clamp(f.layers, 1, 8);
-        if (m_count + uint32_t(sheets) + 1 > kMaxInstances) return;
+        if (m_count + 1 > kMaxInstances) return;
         const glm::vec3 base = f.transform().position();
         const float scale = glm::length(glm::vec3(f.transform().worldMatrix()[1]));
         const float h = f.height * scale, rad = f.radius * scale;
         // Wind bends the tips downwind (more for tall flames, saturating in a gale).
         const float strength = wind.z * f.windInfluence;
         const glm::vec2 lean = glm::vec2(wind.x, wind.y) * h * 0.6f * (strength / (strength + 4.0f));
+        // Out of view, heat haze included: nothing to draw. (The box holds the flames and the sheet of haze, whichever way it turns.)
+        const float side = rad * 2.5f + glm::length(lean) * (f.haze > 0.0f ? 1.8f : 1.0f);
+        if (!frame.camera.frustum.intersects({base - glm::vec3(side, 0.0f, side), base + glm::vec3(side, h * (f.haze > 0.0f ? 3.0f : 1.35f) + 0.03f, side)})) return;
         const float seed = float(f.seed % 997u) * 1.618f;
         const float t = time * f.speed;
-        for (int i = 0; i < sheets; ++i) {
-            // Sheets fan out around the camera-facing direction, a little
-            // apart, with their own noise: they read as one volume.
-            const float angle = (float(i) - float(sheets - 1) * 0.5f) * (2.4f / float(sheets + 1));
-            out[m_count++] = {glm::vec4(base, h), glm::vec4(rad * (1.0f - 0.08f * float(i & 1)), f.intensity, seed + float(i) * 3.71f, 0.0f),
-                              glm::vec4(lean.x, lean.y, f.temperature, angle), glm::vec4(t, float(i), float(sheets), 0.0f)};
-        }
         if (f.haze > 0.0f) {
             haze.push_back({glm::vec4(base, h), glm::vec4(rad, f.haze, seed, 2.0f), glm::vec4(lean.x, lean.y, 0.0f, 0.0f),
                             glm::vec4(t, 0.0f, 1.0f, 0.0f)});
@@ -219,7 +273,7 @@ void FirePass::execute(ve::RenderContext& ctx)
 
 void FirePass::onGui()
 {
-    ImGui::Text("Fires: %u (%u quads, %u haze)", m_fires, m_count, m_hazeCount);
+    ImGui::Text("Fires: %u (%u beds of coals, %u haze)", m_fires, m_count, m_hazeCount);
 }
 
 } // namespace vfx

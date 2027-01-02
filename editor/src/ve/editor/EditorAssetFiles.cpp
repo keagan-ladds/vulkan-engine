@@ -13,6 +13,7 @@
 #include "ve/editor/EditorInternal.hpp"
 #include "ve/render/Renderer.hpp"
 #include "ve/scene/Prefab.hpp"
+#include "ve/scene/Reflection.hpp"
 #include "ve/scene/Scene.hpp"
 
 #include <imgui.h>
@@ -80,8 +81,10 @@ std::string leafOf(const std::string& folder)
 // Kinds of assets
 // -----------------------------------------------------------------------------
 
-// The type of an asset file (scenes: .json files under scenes/).
-AssetType assetTypeOf(const std::string& path)
+namespace {
+
+// By the extension alone, without the registered types (which only the main thread may ask for): those are Other.
+AssetType builtInTypeOf(const std::string& path)
 {
     const std::string ext = lowerExtension(path);
     if (ext == ".gltf" || ext == ".glb") return AssetType::Model;
@@ -98,17 +101,38 @@ AssetType assetTypeOf(const std::string& path)
     return AssetType::Other;
 }
 
+} // namespace
+
+AssetType assetTypeOf(const std::string& path)
+{
+    const AssetType type = builtInTypeOf(path);
+    return type == AssetType::Other && TypeRegistry::get().ofAsset(path) ? AssetType::Custom : type;
+}
+
+AssetKind assetKindOf(const std::string& path)
+{
+    const AssetType type = assetTypeOf(path);
+    if (type == AssetType::Custom) {
+        const AssetTypeInfo& a = TypeRegistry::get().ofAsset(path)->asset;
+        const glm::uvec3 c(glm::clamp(a.color, 0.0f, 1.0f) * 255.0f + 0.5f);
+        return {a.title, a.badge, 0xff000000u | c.b << 16 | c.g << 8 | c.r};
+    }
+    std::string title = assetTypeName(type); // ("Textures" -> "Texture")
+    if (type != AssetType::Grass && title.ends_with('s')) title.pop_back();
+    return {title, assetTypeBadge(type), assetTypeColor(type)};
+}
+
 // A short tag drawn on an asset's tile ("MDL").
 const char* assetTypeBadge(AssetType t)
 {
-    static const char* kBadges[] = {"MDL", "IMG", "PFB", "MAT", "BIO", "SUB", "FOL", "GRS", "SND", "SCN", "DAT", "?"};
+    static const char* kBadges[] = {"MDL", "IMG", "PFB", "MAT", "BIO", "SUB", "FOL", "GRS", "SND", "AST", "SCN", "DAT", "?"};
     return kBadges[int(t)];
 }
 
 // The type's name for menus and the filter ("Models").
 const char* assetTypeName(AssetType t)
 {
-    static const char* kNames[] = {"Models", "Textures", "Prefabs", "Materials", "Biomes", "Sub-biomes", "Foliage", "Grass", "Sounds", "Scenes", "Data", "Other"};
+    static const char* kNames[] = {"Models", "Textures", "Prefabs", "Materials", "Biomes", "Sub-biomes", "Foliage", "Grass", "Sounds", "Other kinds", "Scenes", "Data", "Other"};
     return kNames[int(t)];
 }
 
@@ -116,13 +140,28 @@ const char* assetTypeName(AssetType t)
 uint32_t assetTypeColor(AssetType t)
 {
     static const uint32_t kColors[] = {0xff4fb0e8u, 0xff6ad16au, 0xffe8a34fu, 0xffd46ad4u, 0xff50c8a0u, 0xff70b8c0u, 0xff3fa05au,
-                                       0xff7fd8b0u, 0xffe07a9au, 0xff58d8f0u, 0xffb0b0b0u, 0xff909090u};
+                                       0xff7fd8b0u, 0xffe07a9au, 0xffd89ab0u, 0xff58d8f0u, 0xffb0b0b0u, 0xff909090u};
     return kColors[int(t)];
 }
 
 // -----------------------------------------------------------------------------
 // Placing assets
 // -----------------------------------------------------------------------------
+
+bool Editor::canPlace(const std::string& path)
+{
+    switch (assetTypeOf(path)) {
+    case AssetType::Model:
+    case AssetType::Prefab:
+    case AssetType::Audio:
+    case AssetType::Texture: return true;
+    case AssetType::Custom: {
+        const TypeInfo* type = TypeRegistry::get().ofAsset(path);
+        return type && !type->asset.component.empty();
+    }
+    default: return false;
+    }
+}
 
 GameObject* Editor::placeAsset(const std::string& path, const glm::vec3& p)
 {
@@ -157,6 +196,14 @@ GameObject* Editor::placeAsset(const std::string& path, const glm::vec3& p)
                             nullptr, "Add decal " + name);
         break;
     }
+    case AssetType::Custom: {
+        const TypeInfo* type = TypeRegistry::get().ofAsset(path);
+        if (!type || type->asset.component.empty()) return nullptr;
+        made = createObject({{"type", "GameObject"}, {"name", name}, {"position", position},
+                             {"components", Json::array({{{"type", type->asset.component}, {"fields", {{type->asset.field, path}}}}})}},
+                            nullptr, "Add " + name);
+        break;
+    }
     default: return nullptr;
     }
     if (made) select(made);
@@ -186,7 +233,8 @@ void Editor::openOrPlaceAsset(const std::string& path)
     case AssetType::Biome:
     case AssetType::SubBiome:
     case AssetType::Foliage:
-    case AssetType::Grass: openAsset(path); break;
+    case AssetType::Grass:
+    case AssetType::Custom: openAsset(path); break;
     default: browseTo(path); break;
     }
 }
@@ -240,7 +288,9 @@ void Editor::updateAssetList()
     m_assetListsShown = false;
     if (!m_browserScan || !m_browserScanJob.done()) return;
     if (m_browserScan->complete) { // (else it failed or was cancelled: the last list stays)
-        const auto same = [](const AssetFile& a, const AssetFile& b) { return a.path == b.path && a.bytes == b.bytes; };
+        for (AssetFile& f : m_browserScan->entries)
+            if (f.type == AssetType::Other) f.type = assetTypeOf(f.path); // (the worker can't ask for the registered types)
+        const auto same = [](const AssetFile& a, const AssetFile& b) { return a.path == b.path && a.bytes == b.bytes && a.type == b.type; };
         if (m_browserFolders != m_browserScan->folders || !std::equal(m_browserEntries.begin(), m_browserEntries.end(), m_browserScan->entries.begin(), m_browserScan->entries.end(), same))
             ++m_assetListVersion;
         m_browserEntries = std::move(m_browserScan->entries);
@@ -273,7 +323,7 @@ void Editor::readAssetFolders(const std::vector<std::filesystem::path>& roots, B
             e.path = rel;
             e.folder = folderOf(rel);
             e.name = it->path().filename().string();
-            e.type = assetTypeOf(rel);
+            e.type = builtInTypeOf(rel);
             e.bytes = uint64_t(it->file_size(ec));
             out.entries.push_back(std::move(e));
         }
@@ -291,6 +341,7 @@ bool Editor::assetBrowserLists(const std::string& path) const
 void Editor::browseTo(const std::string& path)
 {
     m_browserSelected = path;
+    ++m_browseRequests;
 }
 
 // -----------------------------------------------------------------------------
@@ -364,7 +415,7 @@ bool Editor::saveModelSettings(const std::string& modelPath, const ModelSettings
     if (ok) {
         m_engine->assets().forgetModel(modelPath);
         if (m_thumbnails) m_thumbnails->forget(modelPath);
-        m_status = "Saved " + file.filename().string() + " (used when the model loads next)";
+        m_status = "Saved " + file.filename().string() + " (plants use it at once, other objects when they load next)";
     }
     if (ok && cookNow) {
         const fs::path& cacheDir = m_engine->assets().cooking().cacheDir;

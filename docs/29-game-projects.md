@@ -229,6 +229,10 @@ public:
 VE_REGISTER_TYPE(Spin, "Spin") { t.field("speed", &Spin::speed); }
 ```
 
+A kind of data file is registered the same way (`TypeBuilder::asset`): it is then in the Assets panel,
+in Assets > New and in the Asset panel like the engine's own (docs/03-conventions.md, "A kind of asset of
+your own").
+
 What `main.cpp` does now (render passes, spawning the player) goes in an
 optional class:
 
@@ -248,12 +252,13 @@ VE_GAME_MODULE(MyGame)
 | Program | What it is |
 |---|---|
 | `veditor` | The editor (section 6a). Opens a project folder, or shows New / Open / Recent. Links `ve.dll` and Qt 6. |
+| `vfxeditor` | The effect editor ([31-effect-files.md](31-effect-files.md)): one effect file on a small stage. `veditor` starts it when an effect is opened. Links `ve.dll` and Qt 6. |
 | `veplayer` | Runs a project's game: used by Play, and to test without the editor. Links `ve.dll`. |
 | `MyGame.exe` | The shipped game: a small generated `main`, the game's code and the engine's static libraries. |
 | `testbed` | The engine's tests, static. The `editor.*` ones use `ve_editor` without a window around it. |
 
 The editor (`ve_editor`) is only in `veditor` (and the testbed): neither `ve.dll`,
-`veplayer` nor a packaged game has it.
+`veplayer`, `vfxeditor` nor a packaged game has it.
 
 `ve.dll` is linked from the same object files as the static library, so the
 engine isn't compiled twice. It carries the engine **and** effects.
@@ -271,7 +276,7 @@ Play -> File > Package makes a folder to share.
 Changing project restarts the editor process: asset folders, cook cache and
 window settings are fixed when the `Engine` starts.
 
-`vemcp`, beside the editor, lets AI agents work it: [30-ai-agents.md](30-ai-agents.md). It is off until
+`vemcp`, beside the editor, lets AI agents work it: [33-ai-agents.md](33-ai-agents.md). It is off until
 `veditor --mcp on`.
 
 ## 6a. The desktop editor (`veditor/qt/`)
@@ -279,7 +284,8 @@ window settings are fixed when the `Engine` starts.
 Qt owns the window and the main loop; the engine draws into a window of its own
 inside it (`Viewport`, a `ve::WindowHost`) and gets its keyboard and mouse from it.
 Opening projects, building code, Play and packaging are in `veditor/src`, which knows
-nothing of Qt. Decision: D49.
+nothing of Qt. Decision: D49. The effect editor (`veditor/vfx/`) is a second program made of the same value
+widgets, which know their program only as a `FieldHost`. Decision: D58.
 
 | What | State |
 |---|---|
@@ -319,6 +325,7 @@ registered, and gets rows and names to choose from instead of a line of text:
 t.field("tracks", &Radio::tracks).assetList(".wav .ogg");                                 // "a.ogg; b.ogg"
 t.field("guards", &Camp::guards).list(",").choices(ve::objectChoices<Guard>);             // "Ann, Ben"
 t.field("biomes", &Herb::biomes).weights("density", 0, 1).choices(ve::biomeWeightChoices); // "Savannah:1, Swamp:0.5"
+t.field("grows", &Herb::grows).list(",").ranges("all must hold").choices(mapChoices);     // "moisture:0.5..1, !slope:0.3..1"
 t.field("home", &Guard::home).choices(ve::objectChoices<Camp>);                           // one name
 ```
 
@@ -481,8 +488,8 @@ reloading is in it. Judge speed there, not in Play.
 **Tests:** `testbed --test "project.*"` (project file, placeholders, a module's
 types replacing the old ones, guarded hooks, video settings) and `core.process`;
 `tools/test_editor.py` runs the real editor on projects in a temporary folder:
-`edit`, `settings`, `hub`, and with an MSVC build `code` (build, error, reloads), `faults`,
-`play` (containment, recovery, safe start) and `package`.
+`edit`, `settings`, `hub`, `panels`, `effects` (opening and placing them, and the effect editor), and with an MSVC build `code` (build, error, reloads), `faults`,
+`play` (containment, recovery, safe start), `project` (opened and played as a user does) and `package`.
 
 ## 12. What was settled
 

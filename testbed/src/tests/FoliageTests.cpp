@@ -2,7 +2,10 @@
 
 #include "TestUtil.hpp"
 
+#include <ve/assets/AssetManager.hpp>
 #include <ve/assets/DataAsset.hpp>
+#include <ve/assets/ModelData.hpp>
+#include <ve/core/Engine.hpp>
 #include <ve/render/Instancing.hpp>
 #include <ve/scene/ObjectRef.hpp>
 #include <ve/world/Foliage.hpp>
@@ -14,6 +17,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -159,17 +163,31 @@ class Placement : public Plants {
 };
 TB_TEST(Placement, "world.foliage", "FoliageSystem: rules for where plants stand, states, removal, objects and colliders near someone, clearings");
 
-/// FoliageType::impostor is for the plant's own look: its states are drawn as meshes to the end.
-class StateMeshes : public Test {
+/// LODs and impostors are the model's settings: a plant and its states have those of their own models, and follow changes.
+class ModelLods : public Test {
+    std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_model_lods";
+    ~ModelLods() override
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+    }
     void update(Context&, float) override {}
     void setup(Context& ctx) override
     {
+        ve::AssetManager& assets = ve::GameObject::engine().assets();
+        const std::filesystem::path source = assets.resolve("models/villager.gltf");
+        std::error_code ec;
+        std::filesystem::create_directories(m_dir, ec);
+        for (const auto& f : std::filesystem::directory_iterator(source.parent_path(), ec))
+            if (f.path().stem() == source.stem()) std::filesystem::copy_file(f.path(), m_dir / f.path().filename(), std::filesystem::copy_options::overwrite_existing, ec);
+        const std::string model = (m_dir / "villager.gltf").generic_string();
+        std::ofstream(m_dir / "villager.gltf.model") << R"({"impostor": true, "impostorFrames": 4, "impostorResolution": 32, "lodSwitches": [0.5, 0.2, 0.1], "meshLevels": 1})";
+
         auto& type = ctx.spawn("Plant").addComponent<ve::FoliageType>();
-        type.mesh = "models/villager.gltf";
+        type.mesh = model;
         type.states = "Other = models/villager.gltf; Gone =";
-        type.impostor = true;
         const auto own = type.meshes(ve::GameObject::renderer());
-        const auto& states = type.stateMeshes();
+        const auto states = type.stateMeshes();
         auto impostors = [](const ve::FoliageMeshes& m) {
             size_t n = 0;
             for (const auto& chain : m.variants)
@@ -177,14 +195,28 @@ class StateMeshes : public Test {
             return n;
         };
         if (!ctx.check("the model and its two states load", own && !own->variants.empty() && states.size() == 2)) return ctx.fail("no meshes");
-        ctx.check("the plant ends in an impostor", impostors(*own) == own->variants.size());
-        ctx.check("its states have none, but are there", impostors(*states[0].second) == 0 && states[0].second->variants.size() == own->variants.size() &&
-                                                             !states[0].second->variants.front().empty());
+        ctx.check("the plant ends in the impostor its model asks for", impostors(*own) == own->variants.size());
+        ctx.check("after one mesh level, at the model's size", own->variants.front().size() == 2 && own->variants.front().front().screenSize == 0.5f);
+        ctx.check("a state has its own model's settings: no impostor", impostors(*states[0].second) == 0 && !states[0].second->variants.front().empty());
         ctx.check("a state without a model is invisible", states[1].second->variants.empty());
+
+        std::ofstream(m_dir / "villager.gltf.model") << R"({"lodSwitches": [0.3, 0.2, 0.1]})";
+        ctx.check("nothing to build before the change is known", type.meshesBuilt());
+        assets.forgetModel(model);
+        ctx.check("saved settings make it build again", !type.meshesBuilt());
+        const auto now = type.meshes(ve::GameObject::renderer());
+        ctx.check("with the new size, and no impostor", now && impostors(*now) == 0 && now->variants.front().front().screenSize == 0.3f);
+
+        ve::ModelSettings a, b;
+        b.lodSwitches = {0.4f, 0.3f, 0.2f};
+        b.meshLevels = 1;
+        ctx.check("switch sizes don't cook a model again", a.cookHash() == b.cookHash());
+        b.impostor = true;
+        ctx.check("an impostor does", a.cookHash() != b.cookHash());
         ctx.pass();
     }
 };
-TB_TEST(StateMeshes, "world.foliage_state_meshes", "FoliageType::states: other looks of a plant with an impostor get none");
+TB_TEST(ModelLods, "world.foliage_model_lods", "LODs and impostors from the model's settings: a plant, its states, and after a change");
 
 /// Hand edits on what the rules placed, and cells written to files and read back.
 class CookedAndEdited : public Plants {
@@ -284,7 +316,7 @@ class BiomeFiles : public Test {
         ve::DataAssets::set(kFiles[2], {{"spacing", 1.0f}});
         ve::DataAssets::set(kFiles[3], {{"name", "Meadow"}, {"foliage", {plant("Posts.foliage", 1.0f), plant("Stones.foliage", 0.2f)}}, {"grass", {plant("Lawn.grass", 1.0f)}}});
         ve::DataAssets::set(kFiles[4], {{"foliage", {plant("Stones.foliage", 1.0f)}}}); // (named by its file)
-        ve::DataAssets::set(kFiles[5], {{"name", "Clearing"}, {"extraFoliage", {plant("Posts.foliage", -1.0f)}}, {"extraGrass", {plant("Lawn.grass", -0.5f)}}});
+        ve::DataAssets::set(kFiles[5], {{"name", "Clearing"}, {"foliage", {{{"type", "testbed/Posts.foliage"}, {"density", 0.0f}}}}, {"grass", {{{"type", "testbed/Lawn.grass"}, {"times", 0.5f}, {"height", 0.4f}}}}});
         auto& stamp = ctx.spawn("Sand patch").addComponent<ve::TerrainStamp>();
         stamp.transform().setPosition({kSand.x, 20.0f, kSand.y});
         stamp.biome = "sand";

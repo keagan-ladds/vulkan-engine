@@ -220,6 +220,37 @@ public:
     void setGlobalParam(uint32_t index, const glm::vec4& value);
     /// A value set with setGlobalParam.
     glm::vec4 globalParam(uint32_t index) const;
+    /// Something that thins the sun's light (directional light 0) on its way to what is behind it: smoke. Every
+    /// surface takes it into account (veSunFilter in ve_lighting.glsl).
+    struct SunFilter {
+        /// A map across the sun's light (bindless index, kInvalidIndex = none): r = optical depth, g = metres along the
+        /// light where the middle of what thins it is, b = half its depth (m). It must be readable by shaders the
+        /// whole frame.
+        uint32_t texture = 0xFFFFFFFFu;
+        glm::vec4 rows[3]{}; ///< World position (xyz, 1) to its u, its v, and metres along the light.
+    };
+    /// Sets what thins the sun's light, from the next frame on.
+    void setSunFilter(const SunFilter& filter) { m_sunFilter = filter; }
+
+    /// How stretches of ground look different from the rest (burnt, glowing, frozen): up to four areas, each with a
+    /// strength per place. The terrain's and grass's shaders apply it (ve_ground.glsl).
+    struct GroundLook {
+        /// The strengths (bindless index, kInvalidIndex = none): one area per channel, 1 m a texel, the world wrapped
+        /// around it. It must be readable by shaders the whole frame.
+        uint32_t texture = 0xFFFFFFFFu;
+        float size = 0.0f;       ///< Width of the map (m).
+        glm::vec2 middle{0.0f};  ///< World x, z around which it holds; nothing further off than half its width.
+        /// What one area does where its strength is 1.
+        struct Look {
+            glm::vec4 tint{0.0f};                   ///< The colour the ground takes on (linear), and how much of it (w).
+            glm::vec4 glow{0.0f, 0.0f, 0.0f, 1.0f}; ///< Light it gives off (linear); w = how high grass stands there (1 = as ever).
+        };
+        std::array<Look, 4> looks{}; ///< By channel.
+        /// Puts it into a frame that is being prepared.
+        void write(FrameGlobals& globals) const;
+    };
+    /// Sets how the ground looks, from the next frame on.
+    void setGroundLook(const GroundLook& look) { m_groundLook = look; }
 
     // --- Formats used by the built-in targets ----------------------------------
     /// Format of the HDR scene colour target.
@@ -616,6 +647,8 @@ private:
     RendererSettings m_settings;
     Environment m_environment;
     std::array<glm::vec4, kGlobalParamCount> m_globalParams{};
+    SunFilter m_sunFilter;
+    GroundLook m_groundLook;
     std::vector<std::filesystem::path> m_shaderDirs;
 
     Device m_device;

@@ -207,13 +207,19 @@ void GrassPass::setup(RenderGraph&)
     if (lods.empty()) lods.push_back({std::move(m_desc.cardMesh), d.cardTexture, FLT_MAX, d.fragmentShader});
     m_desc.cardMesh = {};
     m_lods.clear();
+    m_variants.clear();
     float prev = 0.0f;
     for (size_t i = 0; i < lods.size(); ++i) {
         const GrassLod& src = lods[i];
+        if (i == 0 || src.variant != lods[i - 1].variant) { // the next variant's nearest level
+            m_variants.push_back({i, 0});
+            prev = 0.0f;
+        }
+        ++m_variants.back().count;
         Lod lod;
         lod.cards = !src.mesh.vertices.empty();
         lod.minDistance = prev;
-        lod.maxDistance = i + 1 == lods.size() ? FLT_MAX : std::max(src.maxDistance, prev);
+        lod.maxDistance = i + 1 == lods.size() || lods[i + 1].variant != src.variant ? FLT_MAX : std::max(src.maxDistance, prev);
         prev = lod.maxDistance;
         // Culling bounds: generous, for the wind, the slope a mesh follows and grown-out far blades.
         if (lod.cards) {
@@ -256,9 +262,9 @@ void GrassPass::setup(RenderGraph&)
     m_cull = r.createComputePipeline("grass_cull.comp");
     r.addShadowCaster(this);
     m_registered = true;
-    log::info("{}: {}x{} tiles{}, {} height samples, {} clumps per full tile, {} LOD{}", d.name, m_area.tilesX, m_area.tilesZ,
+    log::info("{}: {}x{} tiles{}, {} height samples, {} clumps per full tile, {} variant(s), {} LOD{}", d.name, m_area.tilesX, m_area.tilesZ,
               m_windowSize > 0.0f ? " (window around the camera)" : "", m_area.res,
-              uint32_t(std::pow(d.tileSize / d.spacing, 2.0f)), m_lods.size(), m_lods.size() == 1 ? "" : "s");
+              uint32_t(std::pow(d.tileSize / d.spacing, 2.0f)), m_variants.size(), m_lods.size(), m_lods.size() == 1 ? "" : "s");
 }
 
 MeshData GrassPass::bladeClump() const
@@ -485,9 +491,10 @@ struct CullPush {
     glm::vec4 lodMax;
     glm::vec4 sweep;
     glm::vec2 slice;
+    uint32_t variant, variants;
 };
-static_assert(sizeof(CullPush) == 88 && sizeof(CullPush) <= kPushConstantBytes);
-constexpr uint32_t kCullLods = 4;       ///< LODs one dispatch sorts clumps into
+static_assert(sizeof(CullPush) == 96 && sizeof(CullPush) <= kPushConstantBytes);
+constexpr uint32_t kCullLods = 4;       ///< LODs (of one variant) one dispatch sorts clumps into
 constexpr uint32_t kCullGroup = 64;     ///< grass_cull.comp's local size
 constexpr uint32_t kEntryWords = 2;     ///< tile, clump
 constexpr float kReceiverMargin = 1.5f; ///< as in grass_cull.comp
@@ -511,10 +518,18 @@ bool shadowReaches(const AABB& box, const ShadowView& view, const CameraData& ca
 }
 } // namespace
 
+const GrassPass::Chain& GrassPass::chainOf(size_t lod) const
+{
+    for (const Chain& c : m_variants)
+        if (lod < c.first + c.count) return c;
+    return m_variants.back();
+}
+
 size_t GrassPass::shapeLod(size_t lod) const
 {
+    const Chain& chain = chainOf(lod);
     size_t from = lod;
-    for (int k = 0; k < m_desc.shadowLod && from + 1 < m_lods.size(); ++k)
+    for (int k = 0; k < m_desc.shadowLod && from + 1 < chain.first + chain.count; ++k)
         if (m_lods[from + 1].cards == m_lods[lod].cards && m_lods[from + 1].texture == m_lods[lod].texture) ++from;
     return from;
 }
@@ -577,42 +592,51 @@ glm::uvec2 GrassPass::cullTiles(const FrameData& frame, const ShadowView* view, 
         }
     }
 
-    for (size_t first = 0; first < m_lods.size(); first += kCullLods) {
-        const auto lodCount = uint32_t(std::min<size_t>(kCullLods, m_lods.size() - first));
-        CullPush push{};
-        push.lodMax = glm::vec4(0.0f);
-        for (uint32_t l = 0; l < lodCount; ++l) {
-            const Lod& lod = m_lods[first + l];
-            uint32_t most = 0;
-            for (const Tile& t : tiles)
-                if (t.nearest <= lod.maxDistance + halfBlend && t.farthest >= lod.minDistance - halfBlend) most += t.count;
-            const Mesh& shape = *m_lods[view ? shapeLod(first + l) : first + l].mesh;
-            // (An empty level gets its command all the same: a dispatch's are consecutive.)
-            const uint32_t command = gpu.addDraw(shape.submeshes()[0].indexCount, most, kEntryWords);
-            if (command == kInvalidIndex) return {0, 0};
-            if (l == 0) push.command = command;
-            if (most > 0) out.commands[first + l] = command;
-            push.lodMax[int(l)] = std::min(lod.maxDistance, 1e30f);
-            push.reach = std::max(push.reach, lod.reach);
-            push.reachExtra = std::max(push.reachExtra, lod.reachExtra);
-        }
-        push.tileSize = d.tileSize;
-        push.perTile = perTile;
-        push.material = m_lods[first].material->gpuIndex();
-        push.view = view ? view->cullView : 0;
-        push.lodCount = lodCount;
-        push.lodMin = first == 0 ? -1e30f : m_lods[first].minDistance;
-        if (view) {
-            push.sweep = glm::vec4(view->lightDirection, lowest);
-            push.slice = view->slice;
-        }
-        const float from = first == 0 ? 0.0f : m_lods[first].minDistance - halfBlend;
-        const float to = m_lods[first + lodCount - 1].maxDistance + halfBlend;
-        for (const Tile& t : tiles) {
-            if (t.nearest > to || t.farthest < from) continue;
-            push.tile = t.at;
-            push.count = t.count;
-            gpu.addCull(m_cull, &push, sizeof(push), (t.count + kCullGroup - 1) / kCullGroup);
+    // A variant has at most one in every `variants` clumps (grass_cull.comp).
+    const auto variants = uint32_t(m_variants.size());
+    const auto share = [&](uint32_t count) { return (count + variants - 1) / variants; };
+    for (uint32_t variant = 0; variant < variants; ++variant) {
+        const Chain& chain = m_variants[variant];
+        const size_t chainEnd = chain.first + chain.count;
+        for (size_t first = chain.first; first < chainEnd; first += kCullLods) {
+            const auto lodCount = uint32_t(std::min<size_t>(kCullLods, chainEnd - first));
+            CullPush push{};
+            push.lodMax = glm::vec4(0.0f);
+            for (uint32_t l = 0; l < lodCount; ++l) {
+                const Lod& lod = m_lods[first + l];
+                uint32_t most = 0;
+                for (const Tile& t : tiles)
+                    if (t.nearest <= lod.maxDistance + halfBlend && t.farthest >= lod.minDistance - halfBlend) most += share(t.count);
+                const Mesh& shape = *m_lods[view ? shapeLod(first + l) : first + l].mesh;
+                // (An empty level gets its command all the same: a dispatch's are consecutive.)
+                const uint32_t command = gpu.addDraw(shape.submeshes()[0].indexCount, most, kEntryWords);
+                if (command == kInvalidIndex) return {0, 0};
+                if (l == 0) push.command = command;
+                if (most > 0) out.commands[first + l] = command;
+                push.lodMax[int(l)] = std::min(lod.maxDistance, 1e30f);
+                push.reach = std::max(push.reach, lod.reach);
+                push.reachExtra = std::max(push.reachExtra, lod.reachExtra);
+            }
+            push.tileSize = d.tileSize;
+            push.perTile = perTile;
+            push.material = m_lods[first].material->gpuIndex();
+            push.view = view ? view->cullView : 0;
+            push.lodCount = lodCount;
+            push.variant = variant;
+            push.variants = variants;
+            push.lodMin = first == chain.first ? -1e30f : m_lods[first].minDistance;
+            if (view) {
+                push.sweep = glm::vec4(view->lightDirection, lowest);
+                push.slice = view->slice;
+            }
+            const float from = first == chain.first ? 0.0f : m_lods[first].minDistance - halfBlend;
+            const float to = m_lods[first + lodCount - 1].maxDistance + halfBlend;
+            for (const Tile& t : tiles) {
+                if (t.nearest > to || t.farthest < from) continue;
+                push.tile = t.at;
+                push.count = t.count;
+                gpu.addCull(m_cull, &push, sizeof(push), (share(t.count) + kCullGroup - 1) / kCullGroup);
+            }
         }
     }
     return {uint32_t(tiles.size()), clumps};
@@ -701,8 +725,9 @@ void GrassPass::onGui()
 {
     ImGui::Text("%u tiles, %u clumps tested, %u for shadows", m_lastTiles, m_lastClumps, m_shadowClumps);
     if (m_lods.size() > 1) {
-        for (size_t i = 0; i < m_lods.size(); ++i)
-            ImGui::Text("LOD%zu: to %.0f m", i, std::min(m_lods[i].maxDistance, m_desc.radius));
+        for (size_t v = 0; v < m_variants.size(); ++v)
+            for (size_t i = 0; i < m_variants[v].count; ++i)
+                ImGui::Text("Variant %zu LOD%zu: to %.0f m", v, i, std::min(m_lods[m_variants[v].first + i].maxDistance, m_desc.radius));
         ImGui::SliderFloat("LOD blend", &m_desc.lodBlend, 0.0f, 20.0f);
     }
     ImGui::Checkbox("Cast shadows", &m_desc.castShadows);

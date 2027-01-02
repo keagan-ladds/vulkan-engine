@@ -41,8 +41,10 @@ struct Cooker {
 
     std::string name; ///< "texture"
     /// Settings files that sit next to a source ("`<image>`.texture"): read by
-    /// the cooker, never shipped.
+    /// the cooker, and only shipped with `shipSettings`.
     std::vector<std::string> settingsExtensions;
+    /// The game reads them too (a model's LOD switches): they go into packages.
+    bool shipSettings = false;
     /// Does this cooker take `source`? (Extension, and its settings: e.g. a
     /// sound whose .audio says compress: false is shipped as it is.)
     std::function<bool(const std::filesystem::path& source)> handles;
@@ -73,7 +75,7 @@ struct Cooker {
 const std::vector<Cooker>& cookers();
 /// The cooker that takes `source`, or null (the file ships as it is).
 const Cooker* cookerFor(const std::filesystem::path& source);
-/// Is `file` a cooker's settings file (".texture", ".audio", ...)?
+/// Is `file` a settings file only its cooker reads (".texture", ".audio"), so that it doesn't ship?
 bool isCookerSettingsFile(const std::filesystem::path& file);
 void registerCooker(Cooker cooker);
 

@@ -2,7 +2,8 @@
 //   - motion vectors of skinned meshes (a character animating in place still
 //     moves on screen, so TAA and DLSS don't smear its limbs);
 //   - wind sway (a material with setWind bends in the wind, its base still;
-//     painted wind weights say which part of a mesh sways),
+//     painted wind weights say which part of a mesh sways; plants sharing a
+//     material each sway by their own wind),
 //     and its motion vectors (so TAA / DLSS don't smear swaying trees);
 //   - translucent leaves letting light through their shadows;
 //   - alpha-tested textures keeping their coverage in the mips (far leaves
@@ -21,6 +22,7 @@
 #include <ve/anim/Animation.hpp>
 #include <ve/core/Time.hpp>
 #include <ve/assets/AssetManager.hpp>
+#include <ve/assets/DataAsset.hpp>
 #include <ve/assets/GeneratedData.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/assets/TextureCook.hpp>
@@ -29,6 +31,7 @@
 #include <ve/render/Dlss.hpp>
 #include <ve/assets/ModelCook.hpp>
 #include <ve/render/Impostor.hpp>
+#include <ve/ui/IconBaker.hpp>
 #include <ve/world/LodModel.hpp>
 #include <ve/world/Terrain.hpp>
 #include <ve/world/Grass.hpp>
@@ -44,6 +47,7 @@
 #include <vfx/ContactShadows.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/DepthOfField.hpp>
+#include <vfx/EffectSprites.hpp>
 #include <vfx/Fire.hpp>
 #include <vfx/Noise.hpp>
 #include <vfx/Particles.hpp>
@@ -373,6 +377,170 @@ class WindWeights : public Test {
     }
 };
 TB_TEST(WindWeights, "render.wind_weights", "Painted wind weights: the half of a pole painted as a branch sways, the half painted as wood doesn't");
+
+/// Two FoliageTypes whose models name the same material file, one tall and
+/// one short, with a sway of their own: each bends by its own, also after
+/// the file is edited while they use it.
+class SharedWindMaterial : public Test {
+    std::filesystem::path m_dir = std::filesystem::temp_directory_path() / "ve_testbed_wind_material";
+    std::string m_path;
+    TextureProbe* m_probe = nullptr;
+    glm::vec4 m_windBefore{0.0f};
+    int m_phase = 0, m_from = 0;
+    static constexpr float kDistance = 16.0f, kWind = 10.0f;
+    static constexpr float kTall = 10.0f, kShort = 4.0f;            ///< heights (m)
+    static constexpr float kTallSway = 0.05f, kShortSway = 0.1f;    ///< m per m/s at the top
+    float m_fov = 65.0f;
+    std::optional<float> m_stillTall, m_stillShort;
+
+    /// Mean column of the bright pixels in the 10 rows under the topmost one, in columns [x0, x1), and their mean colour.
+    std::optional<float> top(uint32_t x0, uint32_t x1, glm::vec3* color = nullptr) const
+    {
+        auto bright = [&](uint32_t x, uint32_t y) {
+            const glm::vec4 c = rgba16f(*m_probe, x, y);
+            return c.r + c.g + c.b > 0.5f;
+        };
+        for (uint32_t y = 0; y + 13 < m_probe->height() / 2 + m_probe->height() / 4; ++y) {
+            bool any = false;
+            for (uint32_t x = x0; x < x1 && !any; ++x) any = bright(x, y);
+            if (!any) continue;
+            double sum = 0.0;
+            glm::vec3 total(0.0f);
+            int n = 0;
+            for (uint32_t row = y + 3; row < y + 13; ++row)
+                for (uint32_t x = x0; x < x1; ++x)
+                    if (bright(x, row)) {
+                        sum += x;
+                        total += glm::vec3(rgba16f(*m_probe, x, row));
+                        ++n;
+                    }
+            if (n < 3) return std::nullopt;
+            if (color) *color = total / float(n);
+            return float(sum / n);
+        }
+        return std::nullopt;
+    }
+    /// The least a pole may lean, as a share of its sway: 0.5 of it at the swing's turn (ve_wind.glsl), less for the
+    /// rows top() looks at, which are up to 13 pixels below the tip, and a pixel and a half for finding its middle.
+    static float least(float height, float want, float metre)
+    {
+        const float below = 1.0f - 13.0f / metre / height;
+        return 0.5f * below * below - 1.5f / metre / want;
+    }
+    /// Both poles' tops lean as far as their own sway says (0.5..1 of it: it swings), in metres.
+    void checkLean(Context& ctx, const std::string& when, glm::vec3* color = nullptr)
+    {
+        const uint32_t w = m_probe->width();
+        const auto tall = top(0, w / 2), low = top(w / 2, w, color);
+        if (!ctx.check(when + ": both poles in view", tall && low && m_stillTall && m_stillShort)) return;
+        const float metre = float(m_probe->height()) / (2.0f * kDistance * std::tan(glm::radians(m_fov) * 0.5f)); // pixels
+        const float a = (*tall - *m_stillTall) / metre, b = (*low - *m_stillShort) / metre;
+        const float wantA = kTallSway * kWind, wantB = kShortSway * kWind;
+        ctx.check(when + ": the tall one leans by its own sway", a > least(kTall, wantA, metre) * wantA && a < 1.1f * wantA, fmt(a) + " m of " + fmt(least(kTall, wantA, metre) * wantA) + " to " + fmt(wantA));
+        ctx.check(when + ": the short one by its own", b > least(kShort, wantB, metre) * wantB && b < 1.1f * wantB, fmt(b) + " m of " + fmt(least(kShort, wantB, metre) * wantB) + " to " + fmt(wantB));
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_windBefore = r.globalParam(0);
+        r.setGlobalParam(0, glm::vec4(0.0f)); // calm first
+        m_probe = &colorProbe();
+        std::filesystem::create_directories(m_dir);
+        m_path = (m_dir / "pole.material").generic_string();
+        std::ofstream(m_path, std::ios::binary) << R"({"baseColor": [0, 0, 0, 1], "emissive": [1, 0, 0], "emissiveIntensity": 2})";
+        const auto pole = [path = m_path](float height) {
+            return [path, height](ve::Renderer& renderer) {
+                ve::MeshData data;
+                for (int i = 0; i < 10; ++i) {
+                    ve::MeshData seg = ve::primitives::cube({0.4f, height * 0.1f, 0.4f});
+                    for (ve::Vertex& v : seg.vertices) v.position.y += height * 0.1f * (0.5f + float(i));
+                    data.append(seg);
+                }
+                ve::InstanceLod lod;
+                lod.mesh = ve::Mesh::create(renderer, data);
+                lod.materials = {ve::GameObject::assets().loadMaterial(path)};
+                ve::FoliageMeshes m;
+                m.variants = {{lod}};
+                return m;
+            };
+        };
+        ve::MeshLibrary::add("testbed tall pole", pole(kTall));
+        ve::MeshLibrary::add("testbed short pole", pole(kShort));
+        const auto plant = [&](const char* library, float sway, float x) {
+            auto& type = ctx.spawn(library).addComponent<ve::FoliageType>();
+            type.library = library;
+            type.states = "Cut = testbed short pole";
+            type.windSway = sway;
+            const auto meshes = type.meshes(r);
+            const ve::InstanceLod& lod = meshes->variants.at(0).at(0);
+            ve::GameObject& o = ctx.spawn("Pole");
+            o.transform().setPosition({x, 0.0f, 0.0f});
+            o.addComponent<ve::MeshRenderer>(lod.mesh, lod.materials.at(0));
+            return &type;
+        };
+        ve::FoliageType* tall = plant("testbed tall pole", kTallSway, -5.0f);
+        ve::FoliageType* low = plant("testbed short pole", kShortSway, 3.0f);
+        const auto material = [&](ve::FoliageType& t) { return t.meshes(r)->variants.at(0).at(0).materials.at(0); };
+        const auto shared = ve::GameObject::assets().loadMaterial(m_path);
+        ctx.check("the file's own material stays still", shared->windSway() == 0.0f);
+        ctx.check("a state that uses the plant's material sways with it, by the plant's height",
+                  tall->stateMeshes().at(0).second->variants.at(0).at(0).materials.at(0) == material(*tall));
+        ctx.check("the meshes are still the library's", low->meshes(r)->variants.at(0).at(0).mesh == ve::MeshLibrary::get(r, "testbed short pole")->variants.at(0).at(0).mesh);
+        auto& same = ctx.spawn("Same").addComponent<ve::FoliageType>();
+        same.library = "testbed tall pole";
+        same.windSway = kTallSway;
+        ctx.check("the same wind and height is the same material", material(same) == material(*tall));
+        same.windSway = 0.0f;
+        ctx.check("no wind: the file's own", material(same) == shared);
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt({0.0f, 2.0f, kDistance}, {0.0f, 2.0f, 0.0f}); // (both tops above the horizon: against the black sky)
+    }
+    ~SharedWindMaterial() override
+    {
+        ve::GameObject::renderer().setGlobalParam(0, m_windBefore);
+        if (!m_path.empty()) ve::DataAssets::revert(m_path);
+        std::error_code ec;
+        std::filesystem::remove_all(m_dir, ec);
+    }
+    void update(Context& ctx, float) override
+    {
+        switch (m_phase) {
+        case 0:
+        case 2:
+        case 4:
+            if (settling(ctx, m_from + 10)) return;
+            m_probe->arm();
+            if (m_phase == 2) ctx.screenshot("windy");
+            ++m_phase;
+            return;
+        case 1:
+            if (!m_probe->ready()) return;
+            m_stillTall = top(0, m_probe->width() / 2);
+            m_stillShort = top(m_probe->width() / 2, m_probe->width());
+            ve::GameObject::renderer().setGlobalParam(0, glm::vec4(1.0f, 0.0f, kWind, 0.0f)); // towards +X
+            break;
+        case 3: {
+            if (!m_probe->ready()) return;
+            checkLean(ctx, "in the wind");
+            ve::Json edited = *ve::DataAssets::get(m_path);
+            edited["emissive"] = {0.0f, 1.0f, 0.0f};
+            ve::DataAssets::set(m_path, edited);
+            break;
+        }
+        default: {
+            if (!m_probe->ready()) return;
+            glm::vec3 color(0.0f);
+            checkLean(ctx, "the file edited", &color);
+            ctx.check("and the edit shows", color.g > 3.0f * color.r, "red " + fmt(color.r) + ", green " + fmt(color.g));
+            ctx.pass();
+            return;
+        }
+        }
+        m_from = ctx.frame();
+        ++m_phase;
+    }
+};
+TB_TEST(SharedWindMaterial, "render.wind_shared_material", "FoliageTypes that share a material file each sway by their own wind and height, also after the file is edited");
 
 template <bool Static>
 class WindMotionVectors : public Test {
@@ -1548,12 +1716,12 @@ class FogDistance : public Test {
 };
 TB_TEST(FogDistance, "render.fog_distance", "VolumetricFogPass::surfaceDistance: how far off the haze in front of the land still grows, apart from the sky's");
 
-/// Smoke in haze (ParticlePass after VolumetricFogPass): black smoke 200 m off gets the haze of 200 m, whether a wall
+/// Smoke in haze (EffectSpritePass after VolumetricFogPass): black smoke 200 m off gets the haze of 200 m, whether a wall
 /// 1.5 km away stands behind it or the sky. Hazed by what is behind it, it would vanish in front of the wall.
 class SmokeInHaze : public Test {
     vfx::VolumetricFogPass* m_fog = nullptr;
     vfx::AtmospherePass* m_sky = nullptr;
-    vfx::ParticlePass* m_particles = nullptr;
+    vfx::EffectSpritePass* m_particles = nullptr;
     vfx::FirePass* m_flames = nullptr;
     TextureProbe* m_scene = nullptr;
     int m_wait = 0, m_shot = 0;
@@ -1580,7 +1748,7 @@ class SmokeInHaze : public Test {
         ve::Renderer& r = ve::GameObject::renderer();
         m_sky = pass<vfx::AtmospherePass>(r.graph());
         m_fog = pass<vfx::VolumetricFogPass>(r.graph());
-        m_particles = pass<vfx::ParticlePass>(r.graph());
+        m_particles = pass<vfx::EffectSpritePass>(r.graph());
         m_flames = pass<vfx::FirePass>(r.graph());
         m_before = {m_sky->enabled, m_sky->clouds, m_sky->driveAmbient, m_fog->enabled, m_fog->temporal, m_particles->enabled, m_flames->enabled,
                     m_fog->density, m_fog->heightFalloff, m_fog->noise, m_fog->surfaceDistance};
@@ -1631,7 +1799,7 @@ class SmokeInHaze : public Test {
         m_fog->heightFalloff = m_before.falloff;
         m_fog->noise = m_before.noise;
         m_fog->surfaceDistance = m_before.reach;
-        m_particles->enabled = m_before.particles;
+        m_particles->enabled = true; // (it costs nothing while nothing plays, and other tests need it)
         m_flames->enabled = m_before.flames;
     }
     void update(Context& ctx, float) override
@@ -2426,6 +2594,102 @@ class GrassShadowLod : public Test {
     }
 };
 TB_TEST(GrassShadowLod, "render.grass_shadow_lod", "GrassDesc::shadowLod: tufts cast their shadows from a simpler level than the one seen");
+
+/// GrassLod::variant: a field of three variants, each a flat square of its own colour seen from above. They stand there
+/// equally often, and the levels of one change with the distance on their own. A GrassLayer makes them of a list of models.
+class GrassVariants : public Test {
+    ve::GrassPass* m_pass = nullptr;
+    ve::GrassLayer* m_layer = nullptr;
+    TextureProbe* m_probe = nullptr;
+    int m_wait = 0;
+    bool m_armed = false;
+
+    static ve::MeshData square(const glm::vec3& color)
+    {
+        ve::MeshData md;
+        for (const glm::vec2 c : {glm::vec2(-1, -1), glm::vec2(-1, 1), glm::vec2(1, 1), glm::vec2(1, -1)}) {
+            ve::Vertex v;
+            v.position = {c.x * 0.2f, 1.0f, c.y * 0.2f};
+            v.normal = {0.0f, 1.0f, 0.0f};
+            v.color = glm::vec4(color, 1.0f);
+            md.vertices.push_back(v);
+        }
+        md.indices = {0, 1, 2, 0, 2, 3};
+        return md;
+    }
+    void setup(Context& ctx) override
+    {
+        auto& ground = ctx.spawn<ve::Terrain>();
+        ground.setName("Terrain");
+        ground.size = 64.0f;
+        ground.cellSize = 2.0f;
+        ground.borderHeight = 0.0f;
+        ve::GrassDesc d;
+        d.name = "Grass of three variants";
+        d.boundsMin = glm::vec2(-16.0f);
+        d.boundsMax = glm::vec2(16.0f);
+        d.height = [&ground](glm::vec2 at) { return ground.height(at.x, at.y); };
+        d.spacing = 0.7f;
+        d.minHeight = d.maxHeight = 0.5f;
+        d.maxTilt = d.sway = d.lodBlend = 0.0f;
+        d.colorA = d.colorB = glm::vec3(1.0f);
+        d.castShadows = false;
+        const auto level = [](const glm::vec3& color, float to, uint32_t variant) {
+            ve::GrassLod l;
+            l.mesh = square(color);
+            l.maxDistance = to;
+            l.variant = variant;
+            return l;
+        };
+        d.lods = {level({1, 0, 0}, 400.0f, 0), level({0, 0, 1}, 400.0f, 1), level({1, 0, 1}, 4.0f, 2), level({0, 1, 1}, 400.0f, 2)};
+        m_pass = &ve::GameObject::renderer().graph().addPass<ve::GrassPass>(std::move(d));
+        m_layer = &ctx.spawn<ve::GrassLayer>();
+        m_layer->mesh = "models/villager.gltf | models/villager.gltf";
+        m_layer->radius = 1.0f; // (only its variants matter)
+        m_probe = &colorProbe();
+        const float up = ground.height(0.0f, 0.0f);
+        ctx.lookAt({0.0f, up + 14.0f, 0.1f}, {0.0f, up, 0.0f});
+    }
+    ~GrassVariants() override
+    {
+        if (m_pass) m_pass->enabled = false; // (it stays in the graph, switched off)
+    }
+    void update(Context& ctx, float) override
+    {
+        if (!m_armed) {
+            if (settling(ctx, 10) || ++m_wait < 40 || !m_layer->pass()) return; // (the field's heights arrive over the first frames)
+            m_probe->arm();
+            m_armed = true;
+            ctx.screenshot("field");
+            return;
+        }
+        if (!m_probe->ready()) return;
+        int red = 0, blue = 0, near = 0, far = 0, wrong = 0;
+        const glm::vec2 middle(float(m_probe->width()) * 0.5f, float(m_probe->height()) * 0.5f);
+        // (Seen from 14 m up; the squares are half a metre nearer.)
+        const float metre = middle.y / (std::tan(glm::radians(ve::GameObject::engine().scene().mainCamera()->fovDegrees) * 0.5f) * 13.5f);
+        for (uint32_t y = 0; y < m_probe->height(); ++y)
+            for (uint32_t x = 0; x < m_probe->width(); ++x) {
+                const glm::vec4 c = rgba16f(*m_probe, x, y);
+                const bool r = c.r > 2.0f * c.g, b = c.b > 2.0f * std::min(c.r, c.g), g = c.g > 2.0f * c.r;
+                if (!r && !b) continue;
+                const float away = glm::distance(glm::vec2(float(x), float(y)), middle) / metre;
+                if (r && b) ++near, wrong += away > 4.6f;
+                else if (r) ++red;
+                else if (g) ++far, wrong += away < 3.4f;
+                else ++blue;
+            }
+        const int third = near + far, all = red + blue + third;
+        const auto fair = [&](int n) { return std::abs(float(n) / float(std::max(all, 1)) - 1.0f / 3.0f) < 0.07f; };
+        const std::string seen = std::to_string(red) + " red, " + std::to_string(blue) + " blue, " + std::to_string(near) + " + " + std::to_string(far) + " of the third";
+        ctx.check("the three variants cover about as much each", all > 1000 && fair(red) && fair(blue) && fair(third), seen);
+        ctx.check("the third one's levels change at their distance", near > 0 && far > 0 && wrong == 0, seen + ", " + std::to_string(wrong) + " at the wrong distance");
+        ctx.check("the pass has three variants of four levels", m_pass->variantCount() == 3 && m_pass->lodCount() == 4);
+        ctx.check("a layer with two models has two", m_layer->pass()->variantCount() == 2, std::to_string(m_layer->pass()->variantCount()));
+        ctx.pass();
+    }
+};
+TB_TEST(GrassVariants, "render.grass_variants", "GrassLod::variant, GrassLayer::mesh: the clumps of a field have one of several meshes each, equally often");
 
 /// RendererSettings::depthPrepass: the pre-pass, the light visibility pass and the shaders that read it draw the same
 /// picture as lighting every fragment on its own. A yard with everything that takes a path of its own: a wall under a
@@ -3527,6 +3791,85 @@ class ImpostorStrip : public Test {
 TB_TEST(ImpostorStrip, "render.impostor_strip",
         "Impostor cards are strips fitted to the tree's outline: the same picture as the full card, a fraction of its pixels");
 
+/// PartsRenderer: a lopsided block drawn on its own, and its impostor from the
+/// same camera: about the same outline and colour, and smaller further away.
+class PartsPreview : public Test {
+    struct Seen {
+        int pixels = 0;
+        glm::vec3 colour{0.0f}; ///< average, 0..255
+        std::vector<bool> covered;
+    };
+    static constexpr uint32_t kWidth = 240, kHeight = 160;
+    static Seen seen(const std::vector<uint8_t>& rgba)
+    {
+        Seen s;
+        for (size_t i = 0; i + 3 < rgba.size(); i += 4) {
+            s.covered.push_back(rgba[i + 3] > 127);
+            if (!s.covered.back()) continue;
+            ++s.pixels;
+            s.colour += glm::vec3(rgba[i], rgba[i + 1], rgba[i + 2]);
+        }
+        if (s.pixels) s.colour /= float(s.pixels);
+        return s;
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        std::shared_ptr<ve::Material> material;
+        {
+            auto m = r.createStandardMaterial();
+            m->setBaseColor({0.7f, 0.3f, 0.15f, 1.0f}).setRoughness(0.9f);
+            material = m;
+        }
+        ve::LodChainDesc chain;
+        chain.levels.push_back({ve::primitives::cube({1.0f, 2.0f, 0.5f}), {}, {material}});
+        chain.impostor = true;
+        chain.cacheImpostor = false;
+        chain.impostorSettings.frames = 12;
+        chain.impostorSettings.frameResolution = 128;
+        const std::vector<ve::InstanceLod> levels = ve::buildLodChain(r, std::move(chain));
+        ctx.check("a block and its impostor", levels.size() == 2);
+        if (levels.size() != 2) return ctx.pass();
+        ve::ui::PartsRenderer parts(r);
+        ve::ui::PartsCamera camera{.distance = 4.0f, .yawDegrees = 30.0f, .pitchDegrees = 20.0f};
+        const auto draw = [&](size_t level) { return seen(parts.render({{levels[level].mesh, levels[level].materials}}, kWidth, kHeight, camera)); };
+        const Seen block = draw(0), card = draw(1);
+        // 2 m high, 4 m away, 60 degrees: 43% of the picture's height, or somewhat more with its depth.
+        ctx.check("as large as the camera sees it", block.pixels > 1700 && block.pixels < 5000, std::to_string(block.pixels) + " pixels");
+        int both = 0, either = 0;
+        for (size_t i = 0; i < std::min(block.covered.size(), card.covered.size()); ++i) {
+            both += block.covered[i] && card.covered[i];
+            either += block.covered[i] || card.covered[i];
+        }
+        ctx.check("the impostor covers the same pixels", either > 0 && float(both) > 0.85f * float(either), std::to_string(both) + " of " + std::to_string(either));
+        ctx.check("in the same colour", glm::length(block.colour - card.colour) < 30.0f,
+                  std::to_string(glm::length(block.colour - card.colour)) + " apart");
+        camera.distance = 8.0f;
+        const Seen far = draw(0), farCard = draw(1);
+        ctx.check("a quarter of it twice as far away", std::abs(float(far.pixels) / float(block.pixels) - 0.25f) < 0.06f && std::abs(float(farCard.pixels) / float(card.pixels) - 0.25f) < 0.06f,
+                  std::to_string(far.pixels) + " and " + std::to_string(farCard.pixels));
+        // Edges: in their colour on the mesh, the rest of the picture as it was.
+        if (r.device().features().fillModeNonSolid) {
+            camera.distance = 4.0f;
+            for (size_t level : {size_t(0), size_t(1)}) {
+                const std::vector<ve::ui::IconPart> part{{levels[level].mesh, levels[level].materials}};
+                const auto plain = parts.render(part, kWidth, kHeight, camera), wired = parts.render(part, kWidth, kHeight, camera, {}, glm::vec3(0.0f, 1.0f, 0.0f));
+                int edges = 0, same = 0;
+                for (size_t i = 0; i + 3 < std::min(plain.size(), wired.size()); i += 4) {
+                    edges += wired[i + 1] > plain[i + 1] + 60;
+                    same += plain[i + 3] > 127 && wired[i] == plain[i] && wired[i + 1] == plain[i + 1] && wired[i + 2] == plain[i + 2];
+                }
+                ctx.check(level ? "the edges of the impostor's card" : "the edges of the block's triangles", edges > 100 && same > 1000, std::to_string(edges) + " pixels, " + std::to_string(same) + " as before");
+            }
+        }
+        ctx.check("nothing without parts", parts.render({}, kWidth, kHeight, camera).empty());
+        ctx.pass();
+    }
+    void update(Context&, float) override {}
+};
+TB_TEST(PartsPreview, "render.parts_preview",
+        "PartsRenderer (the editor's Preview window): a mesh and its impostor drawn on their own in perspective look alike, with their edges if asked");
+
 /// The wireframe overlay (RendererSettings::wireframe): the textured scene
 /// stays, with each mesh's triangle edges drawn over it in the colour of what
 /// drew it. A cube drawn on its own (white lines), a static cube (batched
@@ -3651,6 +3994,240 @@ class Wireframe : public Test {
 TB_TEST(Wireframe, "render.wireframe",
         "The wireframe overlay draws triangle edges over the textured scene, coloured by LOD (impostors magenta)");
 
+/// A mesh as a decal: its material is in Ground mode and it lies exactly in the
+/// surface of a floor and a wall, with other triangles than theirs and far from
+/// the origin, where two transforms round differently.
+class MeshDecal : public Test {
+    TextureProbe* m_probe = nullptr;
+    float m_fov = 65.0f;
+    static constexpr glm::vec3 kAt{811.3f, 0.0f, -637.7f};
+    static constexpr glm::vec3 kEye{0.0f, 1.6f, -6.0f}, kLook{0.0f, 1.0f, 0.0f}; ///< from kAt
+
+    glm::vec4 colorAt(const glm::vec3& p) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const glm::mat4 view = glm::lookAt(kEye, kLook, glm::vec3(0, 1, 0));
+        const glm::vec4 clip = glm::perspective(glm::radians(m_fov), w / h, 0.1f, 100.0f) * view * glm::vec4(p, 1.0f);
+        return rgba16f(*m_probe, uint32_t((clip.x / clip.w * 0.5f + 0.5f) * w), uint32_t((0.5f - 0.5f * clip.y / clip.w) * h));
+    }
+    /// The share of a grid of points that the red decal covers.
+    /// @param at its centre, from kAt
+    /// @param u,v half its sides
+    float covered(const glm::vec3& at, const glm::vec3& u, const glm::vec3& v) const
+    {
+        int red = 0, all = 0;
+        for (float a = -0.9f; a <= 0.9f; a += 0.06f)
+            for (float b = -0.9f; b <= 0.9f; b += 0.06f, ++all) {
+                const glm::vec4 c = colorAt(at + u * a + v * b);
+                red += c.r > 2.0f * c.g;
+            }
+        return float(red) / float(all);
+    }
+    void setup(Context& ctx) override
+    {
+        ve::Renderer& r = ve::GameObject::renderer();
+        m_probe = &colorProbe();
+        auto grey = r.createStandardMaterial();
+        grey->setBaseColor({0.5f, 0.5f, 0.5f, 1.0f}).setRoughness(0.9f);
+        auto red = r.createStandardMaterial(ve::StandardMaterial::Mode::Ground);
+        red->setBaseColor({0.8f, 0.02f, 0.02f, 1.0f}).setRoughness(0.9f);
+        auto place = [&](const char* name, std::shared_ptr<ve::Mesh> mesh, std::shared_ptr<ve::Material> mat, const glm::vec3& at, const glm::quat& turn) {
+            ve::GameObject& o = ctx.spawn(name);
+            o.addComponent<ve::MeshRenderer>(std::move(mesh), std::move(mat));
+            o.transform().setPosition(kAt + at);
+            o.transform().setRotation(turn);
+        };
+        const glm::quat none(1, 0, 0, 0), up = glm::angleAxis(glm::radians(-90.0f), glm::vec3(1, 0, 0));
+        place("Floor", ve::Mesh::create(r, ve::primitives::plane(37.0f, 37.0f)), grey, {0.0f, 0.0f, 0.0f}, none);
+        place("Wall", ve::Mesh::create(r, ve::primitives::plane(13.0f, 7.0f)), grey, {0.0f, 0.0f, 3.0f}, up);
+        place("Floor decal", ve::Mesh::create(r, ve::primitives::plane(3.0f, 2.0f)), red, {0.0f, 0.0f, -1.0f}, glm::angleAxis(0.3f, glm::vec3(0, 1, 0)));
+        place("Wall decal", ve::Mesh::create(r, ve::primitives::plane(2.0f, 1.0f)), red, {0.0f, 2.2f, 3.0f}, up);
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt(kAt + kEye, kAt + kLook);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (settling(ctx, 15)) return;
+        if (!m_armed) {
+            m_probe->arm();
+            ctx.screenshot("mesh_decal");
+            m_armed = true;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        const glm::quat turn = glm::angleAxis(0.3f, glm::vec3(0, 1, 0));
+        const float floor = covered({0.0f, 0.0f, -1.0f}, turn * glm::vec3(1.5f, 0, 0), turn * glm::vec3(0, 0, 1.0f));
+        const float wall = covered({0.0f, 2.2f, 3.0f}, {1.0f, 0, 0}, {0, 0.5f, 0});
+        ctx.check("it covers the floor it lies in, whole", floor > 0.995f, fmt(floor * 100.0f) + " %");
+        ctx.check("and the wall", wall > 0.995f, fmt(wall * 100.0f) + " %");
+        const glm::vec4 beside = colorAt({2.6f, 0.0f, -1.0f});
+        ctx.check("the floor beside it is its own", beside.r < 1.5f * beside.g, fmt(beside.r, 3) + " " + fmt(beside.g, 3));
+        ctx.pass();
+    }
+    bool m_armed = false;
+};
+TB_TEST(MeshDecal, "render.mesh_decal", "A mesh with a Ground material is a decal: it may lie exactly in the surface it is on, without flicker");
+
+/// A savanna with posts and grass, a desert in it, and what sub-biomes make of them: a clearing with its own
+/// ground texture where only stones grow, and a salt pan that lies all over the desert by itself.
+class SubBiomes : public Test {
+    TextureProbe* m_probe = nullptr;
+    ve::Terrain* m_terrain = nullptr;
+    std::filesystem::path m_file = std::filesystem::temp_directory_path() / "testbed_sub_biome.tga";
+    float m_fov = 65.0f;
+    int m_step = 0, m_frames = 0;
+    static constexpr float kGround = 10.0f;
+    static constexpr glm::vec2 kSavanna{0.0f, 0.0f}, kClearing{-40.0f, 0.0f}, kDesert{40.0f, 0.0f};
+    static constexpr glm::vec3 kEye{0.0f, kGround + 70.0f, 30.0f}, kLook{0.0f, kGround, 0.0f};
+
+    glm::vec3 colorAt(glm::vec2 p) const
+    {
+        const float w = float(m_probe->width()), h = float(m_probe->height());
+        const glm::vec4 clip = glm::perspective(glm::radians(m_fov), w / h, 0.1f, 500.0f) * glm::lookAt(kEye, kLook, glm::vec3(0, 1, 0)) * glm::vec4(p.x, kGround, p.y, 1.0f);
+        return glm::vec3(rgba16f(*m_probe, uint32_t((clip.x / clip.w * 0.5f + 0.5f) * w), uint32_t((0.5f - 0.5f * clip.y / clip.w) * h)));
+    }
+    void files()
+    {
+        using ve::Json;
+        ve::MeshLibrary::add("testbed sub-biome post", [](ve::Renderer& r) {
+            ve::InstanceLod lod;
+            lod.mesh = ve::Mesh::create(r, ve::primitives::cube({0.1f, 0.3f, 0.1f}));
+            lod.materials = {r.createStandardMaterial()};
+            ve::FoliageMeshes m;
+            m.variants = {{lod}};
+            return m;
+        });
+        for (const char* n : {"testbed/SbPosts.foliage", "testbed/SbStones.foliage"}) ve::DataAssets::set(n, {{"library", "testbed sub-biome post"}, {"spacing", 4.0f}});
+        ve::DataAssets::set("testbed/SbLawn.grass", {{"spacing", 1.5f}, {"minHeight", 0.02f}, {"maxHeight", 0.03f}, {"heightFrequency", 0.0f}});
+        const auto plants = [](const char* type) { return Json::array({{{"type", type}, {"density", 1.0f}}}); };
+        const Json green = {0.05f, 0.5f, 0.05f}, blue = {0.05f, 0.05f, 0.6f};
+        ve::DataAssets::set("testbed/SbSavanna.biome", {{"name", "Savanna"}, {"color", green}, {"foliage", plants("testbed/SbPosts.foliage")}, {"grass", plants("testbed/SbLawn.grass")}});
+        ve::DataAssets::set("testbed/SbDesert.biome", {{"name", "Desert"}, {"color", green}, {"foliage", plants("testbed/SbPosts.foliage")}});
+        // (A 2 x 2 TGA, orange: 18 bytes of header, then BGR.)
+        std::vector<uint8_t> tga{0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 0, 24, 0};
+        for (int i = 0; i < 4; ++i) tga.insert(tga.end(), {20, 110, 230});
+        std::ofstream(m_file, std::ios::binary).write(reinterpret_cast<const char*>(tga.data()), std::streamsize(tga.size()));
+        ve::DataAssets::set("testbed/SbClearing.subbiome",
+                            {{"name", "Clearing"}, {"ownGround", true}, {"color", green}, {"material", {{"albedo", m_file.generic_string()}, {"biomeColor", 0.0f}}},
+                             {"foliage", Json::array({{{"type", "*"}, {"times", 0.0f}}, {{"type", "testbed/SbStones.foliage"}, {"density", 1.0f}}})},
+                             {"grass", Json::array({{{"type", "*"}, {"times", 0.0f}}})}});
+        ve::DataAssets::set("testbed/SbPan.subbiome", {{"name", "Salt pan"}, {"parent", "Desert"}, {"coverage", 1.0f}, {"coverageFrequency", 0.0f}, {"ownGround", true}, {"color", blue},
+                                                       {"foliage", Json::array({{{"type", "testbed/SbPosts.foliage"}, {"times", 0.25f}}})}});
+    }
+    void setup(Context& ctx) override
+    {
+        m_probe = &colorProbe();
+        files();
+        auto& stamp = ctx.spawn("Desert").addComponent<ve::TerrainStamp>();
+        stamp.transform().setPosition({kDesert.x, kGround, kDesert.y});
+        stamp.biome = "Desert";
+        stamp.biomeRadius = 20.0f;
+        stamp.biomeFalloff = 1.0f;
+        auto& mask = ctx.spawn("Clearing").addComponent<ve::TerrainMask>();
+        mask.transform().setPosition({kClearing.x, kGround, kClearing.y});
+        mask.subBiome = "Clearing";
+        mask.radius = 15.0f;
+        mask.falloff = 1.0f;
+        m_terrain = &ctx.spawn<ve::Terrain>();
+        m_terrain->size = 256.0f;
+        m_terrain->baseHeight = kGround;
+        m_terrain->noiseAmplitude = 0.0f;
+        m_terrain->waves = glm::vec3(0.0f);
+        m_terrain->borderHeight = m_terrain->borderNoise = 0.0f;
+        m_terrain->foliageMargin = 5.0f;
+        m_terrain->foliageFocus.clear();
+        m_terrain->biomes = {ve::loadBiomeAsset("testbed/SbSavanna.biome"), ve::loadBiomeAsset("testbed/SbDesert.biome")};
+        m_terrain->subBiomes = {ve::loadSubBiomeAsset("testbed/SbClearing.subbiome"), ve::loadSubBiomeAsset("testbed/SbPan.subbiome")};
+        ctx.root().scene().forEach<ve::Camera>([&](ve::Camera& c) { m_fov = c.fovDegrees; });
+        ctx.lookAt(kEye, kLook);
+    }
+    float timeout() const override { return 60.0f; } // (the first run may compile the shaders)
+    void rules(Context& ctx)
+    {
+        using What = ve::Terrain::Spread;
+        const auto d = m_terrain->data();
+        const auto at = [&](What what, const char* name, glm::vec2 p) {
+            const auto f = m_terrain->spread(what, name);
+            return f ? f(p) : -1.0f;
+        };
+        const auto row = [&](What what, const char* name) { return glm::vec3(at(what, name, kSavanna), at(what, name, kClearing), at(what, name, kDesert)); };
+        const auto is = [](const glm::vec3& v, const glm::vec3& want) { return glm::all(glm::lessThan(glm::abs(v - want), glm::vec3(0.02f))); };
+        const auto check = [&](const char* what, const glm::vec3& got, const glm::vec3& want) { ctx.check(what, is(got, want), fmt(got) + " (savanna, clearing, desert)"); };
+        check("the clearing lies where it was laid", row(What::SubBiome, "Clearing"), {0, 1, 0});
+        check("the pan lies all over its biome by itself, and nowhere else", row(What::SubBiome, "Salt pan"), {0, 0, 1});
+        check("the biome stays what it is", row(What::Biome, "Savanna"), {1, 1, 0});
+        check("nothing of the biome's foliage grows in the clearing; a part of it on the pan", row(What::Foliage, "SbPosts"), {1, 0, 0.25f});
+        check("what the clearing adds grows there only", row(What::Foliage, "SbStones"), {0, 1, 0});
+        check("no grass in it either", row(What::Grass, "SbLawn"), {1, 0, 0});
+        ctx.check("nothing of another name", !m_terrain->spread(What::Foliage, "Nothing") && !m_terrain->spread(What::SubBiome, "Nothing"));
+        const auto* plants = m_terrain->foliage()->system();
+        const auto count = [&](const char* layer, glm::vec2 p) { return plants->query(uint32_t(m_terrain->foliage()->layerIndex(layer)), p, 12.0f).size(); };
+        ctx.check("and so they stand", count("SbPosts", kSavanna) > 10 && count("SbPosts", kClearing) == 0 && count("SbStones", kClearing) > 10 && count("SbStones", kSavanna) == 0,
+                  std::to_string(count("SbPosts", kSavanna)) + " " + std::to_string(count("SbPosts", kClearing)) + " " + std::to_string(count("SbStones", kClearing)));
+        // Files: what is written is what was read, and older ones mean what they meant.
+        for (const ve::TerrainSubBiome& s : m_terrain->subBiomes)
+            ctx.check("a file is written as it was read: " + s.name, ve::subBiomeToJson(ve::subBiomeFromJson(ve::subBiomeToJson(s))) == ve::subBiomeToJson(s) && s.foliage.size() > 0);
+        const ve::TerrainSubBiome old = ve::subBiomeFromJson({{"name", "Old"}, {"foliage", 0.5f}, {"layers", "Rocks:1, Bushes:0.3"}, {"grass", 1.0f}, {"grassHeight", 0.45f}});
+        using Amount = ve::SubBiomePlant::Amount;
+        std::vector<ve::SubBiomePlant> foliage, grass;
+        foliage.push_back({"foliage/Rocks.foliage", Amount::Times, 1.0f, 1.0f});
+        foliage.push_back({"foliage/Bushes.foliage", Amount::Times, 0.3f, 1.0f});
+        foliage.push_back({"*", Amount::Times, 0.5f, 1.0f});
+        grass.push_back({"*", Amount::Times, 1.0f, 0.45f});
+        ctx.check("an older file's factors", old.foliage == foliage && old.grass == grass && !old.ownGround && old.coverage == 0.0f);
+    }
+    void update(Context& ctx, float) override
+    {
+        if (settling(ctx, 20) || !m_terrain->foliage() || !m_terrain->foliage()->system() || m_terrain->loadProgress() < 1.0f) return;
+        if (m_step == 0) {
+            if (++m_frames < 20) return;
+            rules(ctx);
+            m_probe->arm();
+            ctx.screenshot("sub_biomes");
+            m_step = 1;
+            return;
+        }
+        if (m_step == 2 && ++m_frames < 10) return;
+        if (m_step == 2) {
+            m_probe->arm();
+            ctx.screenshot("sub_biomes_overlay");
+            m_step = 3;
+            return;
+        }
+        if (!m_probe->ready()) return;
+        // (Between the posts: each place at several points.)
+        const auto mean = [&](glm::vec2 p) {
+            glm::vec3 sum(0.0f);
+            for (int i = 0; i < 25; ++i) sum += colorAt(p + glm::vec2(float(i % 5) - 2.0f, float(i / 5) - 2.0f) * 1.7f);
+            return sum / 25.0f;
+        };
+        const glm::vec3 savanna = mean(kSavanna), clearing = mean(kClearing), desert = mean(kDesert);
+        const std::string seen = fmt(savanna) + ", " + fmt(clearing) + ", " + fmt(desert);
+        if (m_step == 1) {
+            ctx.check("the savanna's ground is green", savanna.g > 1.5f * savanna.r, seen);
+            ctx.check("the clearing's has its own texture", clearing.r > 1.5f * clearing.g, seen);
+            ctx.check("the pan's its own colour", desert.b > 1.5f * desert.g, seen);
+            // A picture over the left half of the ground, half see-through, its first row at the lowest z.
+            const std::vector<uint8_t> white(4 * 4, 255);
+            m_terrain->setOverlay(ve::Texture::create2D(ve::GameObject::renderer(), 2, 2, VK_FORMAT_R8G8B8A8_SRGB, white.data(), white.size(), false, ve::SamplerType::LinearClamp, "Testbed overlay"),
+                                  {-60.0f, -20.0f, -20.0f, 20.0f});
+            m_frames = 0;
+            m_step = 2;
+            return;
+        }
+        ctx.check("a picture over the ground covers its area only", clearing.b > 0.7f * clearing.r && savanna.g > 1.5f * savanna.r, seen);
+        ctx.pass();
+    }
+
+public:
+    ~SubBiomes() override
+    {
+        std::error_code ec;
+        std::filesystem::remove(m_file, ec);
+    }
+};
+TB_TEST(SubBiomes, "world.sub_biomes", "Sub-biomes: a clearing that replaces what grows and has its own ground texture, one that lies all over its biome by itself, older files; a picture over the ground");
+
 /// The impostor cache: a first bake is compressed in the background, written
 /// to <cook cache>/generated/impostors/ and swapped into the live impostor;
 /// the next request loads the file (no bake). Synchronous cooking writes it at
@@ -3688,8 +4265,8 @@ class ImpostorCache : public Test {
         std::ofstream(dir / "villager.gltf.model") << R"({"impostorFrames": 6, "impostorResolution": 32})";
         const ve::LodModel model = ve::loadLodModel(assets, (dir / "villager.gltf").string());
         ctx.check("a .model file sets the atlas size of impostors baked at load",
-                  !model.variants.empty() && model.variants.front().impostorSettings.frames == 6 &&
-                      model.variants.front().impostorSettings.frameResolution == 32);
+                  !model.variants.empty() && model.variants.front().settings.impostorFrames == 6 &&
+                      model.variants.front().settings.impostorResolution == 32);
     }
     std::shared_ptr<ve::Material> material(const glm::vec3& colour) const
     {

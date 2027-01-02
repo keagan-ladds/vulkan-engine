@@ -17,9 +17,11 @@
 //   }
 //
 // called from addBuiltins() (Commands.cpp). AI agents reach both without more
-// code (docs/30-ai-agents.md); a widget that paints itself is the exception:
+// code (docs/33-ai-agents.md); a widget that paints itself is the exception:
 // give it an object name, and it gets the mouse from them.
 // =============================================================================
+
+#include "Fields.hpp"
 
 #include <ve/editor/Editor.hpp>
 #include <ve/scene/Reflection.hpp>
@@ -110,7 +112,7 @@ struct ToolPart {
 };
 
 /// The editor's main window.
-class Shell : public QMainWindow {
+class Shell : public QMainWindow, public FieldHost {
 public:
     /// @param viewport the engine's window; the shell owns it from now on
     Shell(ve::Engine& engine, Session& session, Viewport* viewport);
@@ -143,6 +145,16 @@ public:
     const std::vector<Panel>& panels() const { return m_panels; }
     /// The contents of a panel, or null.
     QWidget* panel(const QString& id) const;
+    /// Has asset files of a kind opened somewhere else than in the Asset panel.
+    /// @param extension ".effect"
+    /// @param open called with the asset path of one the user opens
+    void setOpener(const std::string& extension, std::function<void(const std::string& path)> open) { m_openers[extension] = std::move(open); }
+    /// Shows the user the place an asset file is edited in: what setOpener() was given, or the Asset panel.
+    /// @param path an asset path
+    void showEditorOf(const std::string& path);
+    std::vector<std::string> assetsOf(const std::string& extensions) override;
+    bool canGoTo(const std::string& path) const override;
+    void goTo(const std::string& path, const QWidget* from) override;
     /// Opens a panel and brings it to the front.
     void showPanel(const QString& id);
     /// Whether a panel can be seen: open, and not behind another tab.
@@ -194,6 +206,7 @@ private:
     std::vector<Panel> m_panels;
     std::map<std::string, std::vector<InspectorPart>> m_parts;
     std::vector<ToolPart> m_tools;
+    std::map<std::string, std::function<void(const std::string&)>> m_openers; ///< by extension
     struct Update {
         double seconds, last;
         QObject* owner;
@@ -213,7 +226,7 @@ std::string askScenePath(Shell& shell, const std::string& suggested);
 /// Asks where to save a file in the project's assets (waits for the answer).
 /// @param title the question
 /// @param suggested an asset path to start from
-/// @param folder the folder of the assets it has to be in, "prefabs"
+/// @param folder the folder of the assets it has to be in, "prefabs"; "" = any
 /// @param extension what it ends in, ".prefab"
 /// @return its asset path, "" = cancelled
 std::string askAssetPath(Shell& shell, const QString& title, const std::string& suggested, const std::string& folder, const std::string& extension);
@@ -222,9 +235,10 @@ std::string askAssetPath(Shell& shell, const QString& title, const std::string& 
 ve::EditorHost::Unsaved askUnsaved(Shell& shell, const std::vector<std::string>& what);
 
 /// Asks for a new data file's name and makes it with its usual values (waits for the answer).
-/// @param extension its kind: ".material", ".biome", ".subbiome", ".foliage" or ".grass"
+/// @param extension its kind: ".material", ".biome", or any other of ve::TypeRegistry::assetTypes()
+/// @param folder the folder of the assets to start in; "" = the kind's usual one
 /// @return its asset path, "" = cancelled, or it can't be made (which it says)
-std::string askNewAsset(Shell& shell, const std::string& extension);
+std::string askNewAsset(Shell& shell, const std::string& extension, const std::string& folder = {});
 
 /// Every built-in panel and command.
 void addBuiltins(Shell& shell);
@@ -234,14 +248,30 @@ void addHierarchy(Shell& shell);
 void addInspector(Shell& shell);
 /// The project's asset files (AssetsPanel.cpp).
 void addAssets(Shell& shell);
+/// Whether previewAsset can show this kind of file: a model, plant, grass, prefab or material.
+/// @param path an asset path
+bool canPreview(const std::string& path);
+/// Shows an asset on its own in the Preview window (PreviewPanel.cpp).
+/// @param path an asset path
+void previewAsset(Shell& shell, const std::string& path);
+/// Shows an asset: selected in the Assets panel, and open in the Asset panel if it is a file edited there.
+/// @param path an asset path; one that isn't there gets a message
+/// @param from the widget that asked: from the Asset panel, its Back button returns to the file open now
+void goToAsset(Shell& shell, const std::string& path, const QWidget* from = nullptr);
 /// Builds, problems and what the game printed (CodePanel.cpp).
 void addCode(Shell& shell);
 /// A material's, biome's or plant's values (AssetEditorPanel.cpp).
 void addAssetEditor(Shell& shell);
+/// Effect files open in the effect editor, a program of its own (EffectLinks.cpp).
+void addEffects(Shell& shell);
+/// The effect editor's file name, next to this program.
+const char* effectEditorProgram();
 /// What the mouse does in the view with a terrain, foliage, a spline (ToolsPanel.cpp).
 void addTools(Shell& shell);
 /// A river's heights from its source to its mouth (RiverPanel.cpp).
 void addRiverProfile(Shell& shell);
+/// One asset on its own, with its levels (PreviewPanel.cpp).
+void addPreview(Shell& shell);
 /// The land's map (WorldPanel.cpp). Nothing in a build without the world builder.
 void addWorldBuilder(Shell& shell);
 /// The project's settings (SettingsPanel.cpp).

@@ -1,10 +1,12 @@
 #include "ve/audio/Music.hpp"
 
+#include "ve/assets/AssetData.hpp"
 #include "ve/assets/AssetManager.hpp"
 #include "ve/audio/Audio.hpp"
 #include "ve/core/Engine.hpp"
 #include "ve/core/Log.hpp"
 #include "ve/core/Strings.hpp"
+#include "ve/scene/Scene.hpp"
 
 #include <imgui.h>
 #include <miniaudio.h>
@@ -21,13 +23,13 @@ constexpr float kResumeWindow = 20.0f; // s a faded-out track stays paused (to r
 } // namespace
 
 // -----------------------------------------------------------------------------
-// MusicPlayer
+// MusicSystem
 // -----------------------------------------------------------------------------
 
-void MusicPlayer::addMood(MusicMoodDesc mood)
+void MusicSystem::addMood(MusicMood mood)
 {
     const std::string name = mood.name;
-    auto it = std::find_if(m_moods.begin(), m_moods.end(), [&](const MusicMoodDesc& m) { return m.name == name; });
+    auto it = std::find_if(m_moods.begin(), m_moods.end(), [&](const MusicMood& m) { return m.name == name; });
     if (it != m_moods.end()) {
         if (it->tracks != mood.tracks) m_state.erase(name); // new playlist: new order
         *it = std::move(mood);
@@ -41,9 +43,9 @@ void MusicPlayer::addMood(MusicMoodDesc mood)
     if (name == m_current && !currentVoice() && m_gapTimer < 0.0f) startTrack(this->mood(name)->fadeIn);
 }
 
-void MusicPlayer::removeMood(const std::string& name)
+void MusicSystem::removeMood(const std::string& name)
 {
-    if (std::erase_if(m_moods, [&](const MusicMoodDesc& m) { return m.name == name; }) == 0) return;
+    if (std::erase_if(m_moods, [&](const MusicMood& m) { return m.name == name; }) == 0) return;
     m_state.erase(name);
     if (m_audio.paused()) std::erase_if(m_voices, [&](const Voice& v) { return v.mood == name; }); // (nothing would fade it out)
     for (Voice& v : m_voices) {
@@ -56,21 +58,21 @@ void MusicPlayer::removeMood(const std::string& name)
     select(-1.0f);
 }
 
-const MusicMoodDesc* MusicPlayer::mood(const std::string& name) const
+const MusicMood* MusicSystem::mood(const std::string& name) const
 {
-    for (const MusicMoodDesc& m : m_moods) {
+    for (const MusicMood& m : m_moods) {
         if (m.name == name) return &m;
     }
     return nullptr;
 }
 
-void MusicPlayer::setMood(const std::string& name, float fade)
+void MusicSystem::setMood(const std::string& name, float fade)
 {
     m_base = name;
     select(fade);
 }
 
-void MusicPlayer::pushMood(const std::string& name, int priority, float fade)
+void MusicSystem::pushMood(const std::string& name, int priority, float fade)
 {
     auto it = std::find_if(m_pushes.begin(), m_pushes.end(), [&](const Push& p) { return p.name == name; });
     if (it == m_pushes.end()) {
@@ -82,7 +84,7 @@ void MusicPlayer::pushMood(const std::string& name, int priority, float fade)
     select(fade);
 }
 
-void MusicPlayer::popMood(const std::string& name, float fade)
+void MusicSystem::popMood(const std::string& name, float fade)
 {
     auto it = std::find_if(m_pushes.begin(), m_pushes.end(), [&](const Push& p) { return p.name == name; });
     if (it == m_pushes.end()) return;
@@ -90,7 +92,7 @@ void MusicPlayer::popMood(const std::string& name, float fade)
     select(fade);
 }
 
-std::string MusicPlayer::currentTrack() const
+std::string MusicSystem::currentTrack() const
 {
     for (const Voice& v : m_voices) {
         if (v.mood == m_current && v.target > 0.0f) return v.track;
@@ -98,7 +100,7 @@ std::string MusicPlayer::currentTrack() const
     return {};
 }
 
-std::vector<std::string> MusicPlayer::audibleTracks() const
+std::vector<std::string> MusicSystem::audibleTracks() const
 {
     std::vector<std::string> tracks;
     for (const Voice& v : m_voices) {
@@ -107,7 +109,7 @@ std::vector<std::string> MusicPlayer::audibleTracks() const
     return tracks;
 }
 
-MusicPlayer::Voice* MusicPlayer::currentVoice()
+MusicSystem::Voice* MusicSystem::currentVoice()
 {
     for (Voice& v : m_voices) {
         if (v.mood == m_current && v.target > 0.0f) return &v;
@@ -115,7 +117,7 @@ MusicPlayer::Voice* MusicPlayer::currentVoice()
     return nullptr;
 }
 
-void MusicPlayer::select(float fade)
+void MusicSystem::select(float fade)
 {
     std::string want = m_base;
     const Push* top = nullptr;
@@ -126,7 +128,7 @@ void MusicPlayer::select(float fade)
     if (want == m_current) return;
 
     m_current = want;
-    const MusicMoodDesc* m = mood(want);
+    const MusicMood* m = mood(want);
     const float f = fade >= 0.0f ? fade : (m ? m->fadeIn : 2.0f);
     const float rate = 1.0f / std::max(f, 0.01f);
     m_gapTimer = -1.0f;
@@ -152,7 +154,7 @@ void MusicPlayer::select(float fade)
     startTrack(f);
 }
 
-SoundPtr MusicPlayer::openTrack(const std::string& path)
+SoundPtr MusicSystem::openTrack(const std::string& path)
 {
     if (!m_audio.available()) return nullptr;
     std::string file;
@@ -172,9 +174,9 @@ SoundPtr MusicPlayer::openTrack(const std::string& path)
     return sound;
 }
 
-void MusicPlayer::startTrack(float fade)
+void MusicSystem::startTrack(float fade)
 {
-    const MusicMoodDesc* m = mood(m_current);
+    const MusicMood* m = mood(m_current);
     if (!m || m->tracks.empty()) return;
     if (m_held || m_audio.paused()) {
         m_gapTimer = 0.0f; // (once sound goes on)
@@ -215,14 +217,14 @@ void MusicPlayer::startTrack(float fade)
     m_voices.push_back(std::move(v));
 }
 
-float MusicPlayer::randomGap(const MusicMoodDesc& m)
+float MusicSystem::randomGap(const MusicMood& m)
 {
     const float lo = std::max(0.0f, std::min(m.gap.x, m.gap.y));
     const float hi = std::max(lo, std::max(m.gap.x, m.gap.y));
     return std::uniform_real_distribution<float>(lo, hi)(m_rng);
 }
 
-void MusicPlayer::nextTrack()
+void MusicSystem::nextTrack()
 {
     if (Voice* v = currentVoice()) {
         v->target = 0.0f;
@@ -233,7 +235,7 @@ void MusicPlayer::nextTrack()
     startTrack(1.0f);
 }
 
-void MusicPlayer::stinger(const std::string& path, float volume, float duck)
+void MusicSystem::stinger(const std::string& path, float volume, float duck)
 {
     if (m_held || !m_audio.available()) return;
     std::string file;
@@ -255,12 +257,12 @@ void MusicPlayer::stinger(const std::string& path, float volume, float duck)
     m_duckTarget = std::min(m_duckTarget, duck);
 }
 
-void MusicPlayer::freeVoice(Voice& v)
+void MusicSystem::freeVoice(Voice& v)
 {
     v.sound.reset();
 }
 
-void MusicPlayer::update(float dt)
+void MusicSystem::update(float dt)
 {
     // Stingers: free finished ones; the music comes back up once they're done.
     std::erase_if(m_stingers, [](const SoundPtr& s) { return ma_sound_at_end(s.get()); });
@@ -271,7 +273,7 @@ void MusicPlayer::update(float dt)
     for (Voice& v : m_voices) {
         const float step = v.rate * dt;
         v.volume = v.target > v.volume ? std::min(v.target, v.volume + step) : std::max(v.target, v.volume - step);
-        if (const MusicMoodDesc* m = mood(v.mood)) v.gain = m->volume;
+        if (const MusicMood* m = mood(v.mood)) v.gain = m->volume;
         // Equal-power-ish curve: crossfades don't dip in the middle.
         const float curve = std::sin(v.volume * 1.5707963f);
         ma_sound_set_volume(v.sound.get(), curve * v.gain * m_duck * m_volume);
@@ -287,7 +289,7 @@ void MusicPlayer::update(float dt)
     std::erase_if(m_voices, [](const Voice& v) { return v.sound == nullptr; });
 
     if (trackEnded) {
-        if (const MusicMoodDesc* m = mood(m_current)) m_gapTimer = randomGap(*m);
+        if (const MusicMood* m = mood(m_current)) m_gapTimer = randomGap(*m);
     }
     if (m_gapTimer >= 0.0f) {
         m_gapTimer -= dt;
@@ -295,7 +297,7 @@ void MusicPlayer::update(float dt)
     }
 }
 
-void MusicPlayer::setHeld(bool held)
+void MusicSystem::setHeld(bool held)
 {
     if (held == m_held) return;
     m_held = held;
@@ -304,7 +306,7 @@ void MusicPlayer::setHeld(bool held)
     m_gapTimer = 0.0f; // (a track of the mood there is then, once it goes on)
 }
 
-void MusicPlayer::reset()
+void MusicSystem::reset()
 {
     release();
     m_pushes.clear();
@@ -314,14 +316,14 @@ void MusicPlayer::reset()
     m_gapTimer = -1.0f;
 }
 
-void MusicPlayer::release()
+void MusicSystem::release()
 {
     for (Voice& v : m_voices) freeVoice(v);
     m_voices.clear();
     m_stingers.clear();
 }
 
-void MusicPlayer::onGui()
+void MusicSystem::onGui()
 {
     if (!ImGui::TreeNode("Music")) return;
     ImGui::Text("Mood: %s (base %s)", m_current.empty() ? "-" : m_current.c_str(), m_base.empty() ? "-" : m_base.c_str());
@@ -329,7 +331,7 @@ void MusicPlayer::onGui()
     const std::string track = currentTrack();
     if (!track.empty()) ImGui::Text("Track: %s", track.c_str());
     else if (m_gapTimer >= 0.0f) ImGui::Text("Next track in %.0f s", m_gapTimer);
-    for (const MusicMoodDesc& m : m_moods) {
+    for (const MusicMood& m : m_moods) {
         if (ImGui::SmallButton(m.name.c_str())) setMood(m.name);
         ImGui::SameLine();
     }
@@ -338,43 +340,115 @@ void MusicPlayer::onGui()
 }
 
 // -----------------------------------------------------------------------------
-// MusicMood / MusicZone
+// MusicPlayer / MusicZone
 // -----------------------------------------------------------------------------
 
-void MusicMood::apply()
+namespace {
+
+// "music/Combat.mood" or "Combat": the mood's name.
+std::string moodName(const std::string& text) { return text.ends_with(".mood") ? assetStem(text) : text; }
+
+} // namespace
+
+MusicPlayer* MusicPlayer::find(const Scene& scene)
 {
-    MusicPlayer& music = audio().music();
-    const std::string name = gameObject().name();
-    const bool renamed = !m_registered.empty() && m_registered != name;
-    const bool base = renamed && music.baseMood() == m_registered;
-    if (renamed) music.removeMood(m_registered);
-    MusicMoodDesc d;
-    d.name = name;
-    d.tracks = str::split(tracks, ';');
-    d.shuffle = shuffle;
-    d.volume = volume;
-    d.fadeIn = fadeIn;
-    d.gap = gap;
-    music.addMood(std::move(d));
-    m_registered = name;
-    if (base) music.setMood(name);
+    MusicPlayer* found = nullptr;
+    scene.forEachActive<MusicPlayer>([&](MusicPlayer& m) {
+        if (!found) found = &m;
+    });
+    return found;
 }
 
-void MusicMood::start()
+std::vector<std::string> MusicPlayer::moodNames() const
 {
+    std::vector<std::string> names;
+    for (const std::string& file : str::split(moods, ';')) names.push_back(moodName(file));
+    return names;
+}
+
+bool MusicPlayer::hasMood(const std::string& name) const
+{
+    const std::vector<std::string> names = moodNames();
+    return std::find(names.begin(), names.end(), moodName(name)) != names.end();
+}
+
+void MusicPlayer::apply()
+{
+    MusicSystem& music = audio().music();
+    if (moods != m_listed) {
+        // Moods that aren't listed any more.
+        const std::vector<std::string> names = moodNames();
+        std::erase_if(m_entries, [&](const Entry& e) {
+            if (std::find(names.begin(), names.end(), e.name) != names.end()) return false;
+            music.removeMood(e.name);
+            return true;
+        });
+        m_listed = moods;
+    }
+    for (const std::string& file : str::split(moods, ';')) {
+        const std::string name = moodName(file);
+        const std::shared_ptr<const MusicMood> data = assetData<MusicMood>(file);
+        auto it = std::find_if(m_entries.begin(), m_entries.end(), [&](const Entry& e) { return e.name == name; });
+        if (it == m_entries.end()) it = m_entries.insert(m_entries.end(), {name, nullptr});
+        if (it->data == data && volume == m_volume) continue;
+        it->data = data;
+        MusicMood now = *data;
+        now.name = name;
+        now.volume *= volume;
+        music.addMood(std::move(now));
+    }
+    m_volume = volume;
+    if (m_started && mood != m_mood) setMood(mood); // (edited while it plays)
+    m_mood = mood;
+}
+
+void MusicPlayer::start()
+{
+    m_mood = mood;
     apply();
-    if (playOnStart) audio().music().setMood(m_registered);
+    m_started = true;
+    if (!mood.empty()) setMood(mood);
 }
 
-void MusicMood::update(float)
+void MusicPlayer::update(float) { apply(); }
+
+void MusicPlayer::onDestroy()
 {
-    if (gameObject().name() != m_registered) apply(); // renamed in the editor
+    for (const Entry& e : m_entries) audio().music().removeMood(e.name);
+    m_entries.clear();
+    m_listed.clear();
+    m_started = false;
 }
 
-void MusicMood::onDestroy()
+void MusicPlayer::setMood(const std::string& name, float fade)
 {
-    if (!m_registered.empty()) audio().music().removeMood(m_registered);
-    m_registered.clear();
+    if (!name.empty() && !hasMood(name)) {
+        log::warnOnce("MusicPlayer '" + gameObject().name() + "' has no mood '" + name + "' (it has: " + moods + ")");
+        return;
+    }
+    audio().music().setMood(moodName(name), fade);
+}
+
+void MusicPlayer::pushMood(const std::string& name, int priority, float fade)
+{
+    if (!hasMood(name)) log::warnOnce("MusicPlayer '" + gameObject().name() + "' has no mood '" + name + "' (it has: " + moods + ")");
+    audio().music().pushMood(moodName(name), priority, fade); // (pushed all the same: its popMood takes one back)
+}
+
+void MusicPlayer::popMood(const std::string& name, float fade) { audio().music().popMood(moodName(name), fade); }
+
+const std::string& MusicPlayer::currentMood() const { return audio().music().currentMood(); }
+
+std::vector<FieldChoice> musicMoodChoices()
+{
+    std::vector<FieldChoice> out;
+    Engine::get().scene().forEach<MusicPlayer>([&](const MusicPlayer& m) {
+        for (const std::string& file : str::split(m.moods, ';')) {
+            const std::string name = moodName(file);
+            if (std::none_of(out.begin(), out.end(), [&](const FieldChoice& c) { return c.value == name; })) out.push_back({name, file});
+        }
+    });
+    return out;
 }
 
 void MusicZone::update(float)
@@ -386,7 +460,7 @@ void MusicZone::update(float)
     if (height > 0.0f) inside = inside && local.y >= -margin && local.y <= height + margin;
     inside = inside && !mood.empty();
 
-    MusicPlayer& music = audio().music();
+    MusicSystem& music = audio().music();
     if (inside && m_pushed != mood) {
         if (!m_pushed.empty()) music.popMood(m_pushed);
         music.pushMood(mood, priority);

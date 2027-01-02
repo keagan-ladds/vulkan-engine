@@ -202,7 +202,6 @@ FACE_OUT_X = HOUSE_HALF_X + WALL_T / 2        # 3.17: outer render face of the g
 FACE_OUT_Y = HOUSE_HALF_Y + WALL_T / 2        # 2.17: outer render face of the long walls
 FACE_IN_X = HOUSE_HALF_X - WALL_T / 2         # 2.83: inner render face (room is 5.66 clear)
 FACE_IN_Y = HOUSE_HALF_Y - WALL_T / 2         # 1.83: inner render face (room is 3.66 clear)
-BRICK_SIZE = (0.30, 0.14, 0.10)               # length, width, height of one mud brick
 
 PLINTH_T = 0.40
 PLINTH_OUT_X = HOUSE_HALF_X + PLINTH_T / 2    # 3.20

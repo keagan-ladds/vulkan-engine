@@ -1,0 +1,156 @@
+{
+  "duration": 4,
+  "loop": true,
+  "controls": [
+    {
+      "name": "brightness",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "fields": [
+        "Ribbons.brightness",
+        "Glow.brightness"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Trail",
+      "name": "Ribbons",
+      "enabled": true,
+      "start": 0,
+      "length": 4,
+      "fields": {
+        "count": 7,
+        "flight": [
+          3.5,
+          3.9
+        ],
+        "spread": 180,
+        "speed": [
+          1.2,
+          1.8
+        ],
+        "weight": 0,
+        "flightDrag": 0.35,
+        "offset": [
+          0,
+          1.2,
+          0
+        ],
+        "ribbon": true,
+        "rate": 45,
+        "life": [
+          1.3,
+          1.3
+        ],
+        "size": [
+          0.09,
+          0.13
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.2
+          ],
+          [
+            0.2,
+            1
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "color": [
+          [
+            0,
+            0.6,
+            2.2,
+            6,
+            1
+          ],
+          [
+            0.5,
+            2.2,
+            0.7,
+            5,
+            1
+          ],
+          [
+            1,
+            2,
+            0.2,
+            1.5,
+            0
+          ]
+        ],
+        "drift": 0.0,
+        "rise": 0.2,
+        "softness": 0.05
+      },
+      "modules": [
+        {
+          "type": "Turbulence",
+          "enabled": true,
+          "fields": {
+            "strength": 2.6,
+            "size": 0.9,
+            "change": 0.6
+          }
+        },
+        {
+          "type": "Vortex",
+          "enabled": true,
+          "fields": {
+            "strength": 3,
+            "pull": 1.5
+          }
+        }
+      ]
+    },
+    {
+      "type": "Light",
+      "name": "Glow",
+      "enabled": true,
+      "start": 0,
+      "length": 4,
+      "fields": {
+        "color": [
+          [
+            0,
+            0.4,
+            0.5,
+            1,
+            1
+          ],
+          [
+            1,
+            0.4,
+            0.5,
+            1,
+            1
+          ]
+        ],
+        "brightness": 9,
+        "brightnessOverTime": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "range": 7,
+        "offset": [
+          0,
+          1.2,
+          0
+        ]
+      },
+      "modules": []
+    }
+  ]
+}

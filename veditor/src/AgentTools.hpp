@@ -1,6 +1,6 @@
 #pragma once
 
-// The tools an AI agent gets (docs/30-ai-agents.md): their names, what they do and their arguments,
+// The tools an AI agent gets (docs/33-ai-agents.md): their names, what they do and their arguments,
 // as MCP lists them. vemcp hands the list out, so it works before an editor is open; the editor has
 // a handler for each (veditor/qt/Agent*.cpp). No engine, no Qt.
 //

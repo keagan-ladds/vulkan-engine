@@ -470,6 +470,10 @@ at 25 cm for 75 % of its memory and work, with twice the detail where it is seen
 - Cascades scroll in whole texels of their own size as the camera moves, and
   the texels that come in start flat.
 
+**Water without a terrain.** `vfx::Water` (the sea) registers its plane with the scene's `WaterSurface` (`setPlane`), so the
+ripples, foam, splashes, disturbers and `Buoyancy` work on it too. `ve::waterAt(scene, x, z)` asks for the water of
+terrain and planes together, and `ve::waterCrossing(scene, from, to)` says where a path goes into it.
+
 **Settings** (`WaterSimSettings`, part of the renderer's quality settings,
 changeable at runtime; a change re-creates the textures and starts flat):
 
@@ -605,8 +609,8 @@ with docs, CHANGELOG and a test.
    biomes (in `generateBiomes`, before the later-biomes-paint-over step, so
    roads still paint over rivers), `bankSubBiome` (added to `subBiomeWeight`,
    so layer factors and grass follow it), `clearFoliage` / `clearGrass` with
-   `shoreMargin` (`TerrainData::waterKeep`, folded into `foliageFactor` and
-   `grassFactors`), `GrassLayer::inWater` with a depth band. The maps' global
+   `shoreMargin` (`TerrainData::waterKeep`, folded into `foliageDensity` and
+   `grassDensity`), `GrassLayer::inWater` with a depth band. The maps' global
    pass marks authored water (every wet cell, and each river's path every 8 m
    so narrow streams count) as water for `waterDistance` / `moisture`; the new
    `waterDepth` map comes from `waterAt` (maps version 4). Savanna: the

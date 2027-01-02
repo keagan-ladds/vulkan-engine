@@ -84,12 +84,12 @@ whole branch) and exits 1 if anything failed. Logs go to `build/test-logs/`.
 
 | Tier | What runs | Time |
 |---|---|---|
-| 0 `--tier 0` | build (testbed, veworld), `check_layering.py`, `check_docs.py --changed` | about a minute |
+| 0 `--tier 0` | build (testbed, veworld), `check_layering.py`, `check_pins.py`, `check_docs.py --changed` | about a minute |
 | 1 (default) | tier 0 + the testbed tests the change touches (`--all`: all of them) + the editor's checks if it touches the editor | 1-3 minutes |
 | 2 `--tier 2` | tier 0 + the whole testbed + the editor's checks | a few minutes on a GPU |
 
 **A new editor feature must be reachable for AI agents.** Commands, panels, types and fields are by themselves; the check
-`agents` in `tools/test_editor.py` says what isn't and where to add it ([30-ai-agents.md](30-ai-agents.md#4-new-features)).
+`agents` in `tools/test_editor.py` says what isn't and where to add it ([33-ai-agents.md](33-ai-agents.md#4-new-features)).
 
 `--testbed '<glob>'` runs just those; `--list` shows the tests and what the current
 change would run; `--dry-run` prints the commands. The path-to-test rules are `RULES`
@@ -97,17 +97,18 @@ in `tools/test.py`: add one when you add a module.
 
 **Tests are about the engine, not about a game.** Nothing checks how Savanna plays or
 what its models look like (decision D51); a game that wants such tests keeps them in
-its own repository. An engine feature gets a testbed test (`testbed/src/tests/`): a flat
+its own repository. No test reads anything from `sandbox/`: what a test needs it makes
+itself, or it is in `testbed/assets/`. An engine feature gets a testbed test (`testbed/src/tests/`): a flat
 world with nothing else in it, so a failure points at the feature. A step that waits on
 streaming, sockets or worker threads must wait for the result, not for a number of
 frames: a fast GPU draws thousands while the others work.
 
 **The standalone editor** has its own checks on real project folders, headless:
-`python3 tools/test_editor.py [--shots <dir>] [edit settings hub panels code faults play savanna package]`
+`python3 tools/test_editor.py [--shots <dir>] [edit settings hub panels effects code faults play project package]`
 (three side by side, about two minutes; the last five need an MSVC build). It checks
-`veditor`, which needs Qt 6; `tools/test.py` builds it first (on Windows in `build-vs`) and
-says so when it can't. `savanna` opens the demo game, builds
-its code, plays it until it draws, and stops it.
+`veditor` and `vfxeditor`, which need Qt 6; `tools/test.py` builds them first (on Windows in `build-vs`) and
+says so when it can't. `project` opens a project with code, builds it, plays it in
+the view and stops it. The checks make their projects and assets themselves.
 
 All of these run with Vulkan validation on in Debug builds. Any
 `[vulkan] Validation Error/Warning` line is a bug. A testbed test fails if the
@@ -143,6 +144,8 @@ layers report an error while it runs (`VE_VALIDATION=1` turns them on in Release
 | Camera probe A/B | `VE_CAMERA_PROBE=0` / `1` with any capture line: the reflection probe that follows the camera off / on (docs/24-reflection-probes.md section 10). The testbed runs without it unless a test turns it on |
 | A camera move (video) | `SAVANNA_POSE_PATH="0,106,8.7,-4,0,-4;3,106,8.3,-4,0,0;6,106,7.3,-4,0,8"` flies the player through keyed poses (`seconds,x,y,z,yawDeg,pitchDeg`, smoothly, holding the last). With `VE_HEADLESS=1 VE_FIXED_DT=0.0333 VE_CAPTURE=f.png VE_CAPTURE_FRAME=20 VE_CAPTURE_COUNT=180` it writes `f_0.png` ... for `ffmpeg -framerate 30 -i f_%d.png`: the example sinks the camera through the swamp scene's water line (`SAVANNA_SCENE=scenes/swamp_foliage.json`) |
 | A time lapse (video) | `SAVANNA_TIME=17.82 SAVANNA_TIME_TO=18.32` with the same capture variables: the clock runs evenly between the two over the captured frames (docs/16-homestead-in-engine.md, "The sunset") |
+| Spreading grass fire | `SAVANNA_FIRE=x,z` lights one when the level starts: e.g. `SAVANNA_FIRE=36,-5 SAVANNA_POSE=36,4,22,0,-3 VE_HEADLESS=1 VE_CAPTURE=fire.png VE_CAPTURE_FRAME=900 VE_BENCH=4,904 ./veplayer ../../sandbox` |
+| What effects may cost | `VE_EFFECTS_QUALITY=0..3` (Low to Ultra), `VE_EFFECTS_BUDGET=<GPU ms>` (0: no limit) |
 | Water ripples and foam | `SAVANNA_WADER=x,z` walks a `WaterDisturber` in 4 m circles there (with `SAVANNA_POSE`, a picture of its wake): e.g. `SAVANNA_WADER=-353,-303 SAVANNA_POSE=-345,30,-295,45,-60`. F1 > Water: the cascades, their settings and cost |
 | Rivers and lakes A/B | `SAVANNA_HIDE_RIVERS=1` keeps their surface hidden (timings: compare `Transparent` in `[bench]`); in a tour, `SAVANNA_TOUR_HIDE=water` hides them too and `SAVANNA_TOUR_WATER=near,far` sets the level distances (`0,100000` = all mid, `0,0` = all far). The 8 km world's "Big river": `SAVANNA_TOUR_AT=0.55,0.10,120,0.383,-0.102` |
 | Outpost kit (placed models with LODs) | `SAVANNA_POSE=-52,5.8,2.5,-95,0 VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=40 VE_BENCH=4,44 ./veplayer ../../sandbox --scene scenes/outpost.json` (docs/12-outpost-kit.md has more views). Sky environment map and interior probes: stand in the hall: `SAVANNA_POSE=19,4.1,-10,-90,3`. Regenerate the kit: `python3 tools/blender/outpost_kit/make_textures.py && python3 tools/blender/outpost_kit/make_kit.py && python3 tools/blender/outpost_kit/make_scene.py` (needs `pip install bpy numpy pillow`, or Blender for the middle one) |
@@ -208,6 +211,11 @@ north (-Z), 90 looks west (-X).
   The editor can delete or replace any object; a stored raw pointer then
   dangles, and even `isDestroyed()` reads freed memory. Resolve with
   `ref.get(scene())` where you use it (O(1)).
+- **Downloads are pinned to exact content**: `python3 tools/check_pins.py`. A library in CMake
+  has a `URL_HASH SHA256=` or a full commit as `GIT_TAG`; a GitHub action is used at a commit; the
+  Windows build's Vulkan SDK and `aqtinstall` have SHA-256 hashes. Change a version and its hash together.
+  The Windows build's summary gives the SHA-256 of the engine package to compare a download with
+  (`Get-FileHash`), and `SHA256SUMS` in the package lists its files.
 - **Includes follow the module layering**: `python3 tools/check_layering.py`
   must pass. Need something from a higher module? Add an extension point
   (a registration or callback the composition root wires up), don't include it.

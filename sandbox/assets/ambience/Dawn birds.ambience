@@ -1,0 +1,25 @@
+{
+  "biomeRadius": 12.0,
+  "biomes": "*:1, Swamp:-0.3",
+  "bus": "Ambient",
+  "distance": [
+    12.0,
+    40.0
+  ],
+  "fadeTime": 3.0,
+  "fromHour": 5.25,
+  "heightRange": 4.0,
+  "hourFade": 1.0,
+  "interval": [
+    1.5,
+    6.0
+  ],
+  "loop": "",
+  "oneShots": "audio/ambience/bird_1.wav; audio/ambience/bird_2.wav; audio/ambience/bird_3.wav",
+  "parameters": "rain:-1",
+  "pitchVariation": 0.08,
+  "toHour": 9.5,
+  "version": 1,
+  "volume": 0.5,
+  "volumeVariation": 0.3
+}

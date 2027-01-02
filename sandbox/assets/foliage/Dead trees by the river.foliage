@@ -8,13 +8,6 @@
   "shadowDistance": 250,
   "colliderSurface": "Wood",
   "farDistance": 2500,
-  "impostor": true,
-  "meshLevels": 3,
-  "lodThresholds": [
-    0.3,
-    0.12,
-    0.04
-  ],
   "windSway": 0.0,
   "windBranch": 0.0,
   "windFlutter": 0.0,

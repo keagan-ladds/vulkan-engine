@@ -6,17 +6,23 @@
 #include "vfx/RiverWater.hpp"
 #include "vfx/DayNight.hpp"
 
+#include "vfx/Area.hpp"
 #include "vfx/Atmosphere.hpp"
 #include "vfx/Bloom.hpp"
 #include "vfx/ColorGrading.hpp"
 #include "vfx/ContactShadows.hpp"
 #include "vfx/DepthOfField.hpp"
+#include "vfx/EffectBudget.hpp"
+#include "vfx/EffectLayers.hpp"
+#include "vfx/EffectPlayer.hpp"
+#include "vfx/EffectVolumes.hpp"
 #include "vfx/Particles.hpp"
 #include "vfx/SceneEnvironment.hpp"
 #include "vfx/ScreenSpaceGI.hpp"
 #include "vfx/ScreenSpaceReflections.hpp"
 #include "vfx/VolumetricFog.hpp"
 #include "vfx/Underwater.hpp"
+#include "vfx/Wake.hpp"
 #include "vfx/WaterSim.hpp"
 
 #include <ve/app/GameProject.hpp>
@@ -66,6 +72,8 @@ void registerTypes()
     static bool done = false;
     if (done) return;
     done = true;
+    registerWake();
+    registerArea();
     registerGeneratedData(); // (a cook that registers the types also cooks the clouds' data)
     ve::TypeRegistry& r = ve::TypeRegistry::get();
     // Rivers and lakes are drawn with the effects' water shader.
@@ -88,7 +96,7 @@ void registerTypes()
         t.category("Effects");
         t.field("emitting", &ParticleEmitter::emitting);
         setting(t, "rate", &S::rate).range(0.0f, 5000.0f).tooltip("particles per second");
-        setting(t, "maxParticles", &S::maxParticles).range(1.0f, 32768.0f);
+        setting(t, "maxParticles", &S::maxParticles).range(1.0f, 65536.0f);
         setting(t, "prewarm", &S::prewarm).range(0.0f, 120.0f).tooltip("seconds it has been running when the scene starts");
         setting(t, "lifetimeMin", &S::lifetimeMin).range(0.01f, 120.0f);
         setting(t, "lifetimeMax", &S::lifetimeMax).range(0.01f, 120.0f);
@@ -100,7 +108,6 @@ void registerTypes()
         setting(t, "drag", &S::drag).range(0.0f, 20.0f);
         setting(t, "windInfluence", &S::windInfluence).range(0.0f, 2.0f);
         setting(t, "collide", &S::collide);
-        setting(t, "collisionDistance", &S::collisionDistance).range(0.0f, 500.0f);
         setting(t, "sizeStart", &S::sizeStart).range(0.0f, 100.0f);
         setting(t, "sizeEnd", &S::sizeEnd).range(0.0f, 100.0f);
         setting(t, "sizeRandom", &S::sizeRandom).range(0.0f, 1.0f);
@@ -114,6 +121,8 @@ void registerTypes()
         setting(t, "stretch", &S::stretch).range(0.0f, 1.0f);
         choice(t, "sprite", &S::sprite, {"Soft", "Smoke"});
     });
+    registerEffectLayers();
+    registerEffectPlayer();
     r.add<SceneEnvironment>("SceneEnvironment", [](ve::TypeBuilder<SceneEnvironment>& t) {
         using E = SceneEnvironment;
         const char* weather = "A Weather object in the scene sets this instead.";
@@ -209,8 +218,9 @@ const std::vector<ProjectPass>& projectPasses()
     static const std::vector<ProjectPass> all = {
         {"Volumetric fog", "Fog and haze with sun shafts. How much is up to each scene.", true},
         {"Bloom", "Glow around bright things.", true},
-        {"Particles", "Smoke, dust, rain: every ParticleEmitter.", true},
-        {"Fire", "Flames: every Fire.", true},
+        {"Effect particles", "Sparks, smoke, rain, flames: the particles of every EffectPlayer, ParticleEmitter and Fire.", true},
+        {"Effect volumes", "Simulated smoke and fire of effect files.", true},
+        {"Fire", "Glowing coals and the shimmer of heat: every Fire.", true},
         {"Water simulation", "Ripples and foam on rivers and lakes.", true},
         {"Underwater", "The view from inside the water.", true},
         {"Contact shadows", "The sun's small shadows where things touch the ground.", false},
@@ -251,11 +261,16 @@ Effects addDefaultEffects(ve::Renderer& renderer)
     fx.atmosphere = &g.addPass<AtmospherePass>();
     fx.fog = &g.addPass<VolumetricFogPass>();
     fx.fire = &g.addPass<FirePass>();
-    fx.particles = &g.addPass<ParticlePass>();
+    fx.budget = &g.addPass<EffectBudgetPass>();
+    fx.sprites = &g.addPass<EffectSpritePass>();
+    fx.volumes = &g.addPass<EffectVolumePass>();
     fx.bloom = &g.addPass<BloomPass>();
     fx.waterSim = &g.addPass<WaterSimPass>();
+    g.addPass<WakePass>();
+    g.addPass<GroundLookPass>();
     g.addPass<WaterRefractionPass>();
     fx.underwater = &g.addPass<UnderwaterPass>();
+    listenForEffects();
     renderer.setGlobalParam(SlotWind, glm::vec4(0.8f, 0.6f, 3.0f, 1.0f));
     renderer.setGlobalParam(SlotWeather, glm::vec4(0.0f, 0.0f, 0.4f, 1.0f));
     return fx;

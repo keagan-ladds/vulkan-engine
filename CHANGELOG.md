@@ -11,6 +11,36 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **`ParticleEmitter` and the flames of `Fire` run on the GPU** with the particles of effect files. Their fields and scene files
+  stay as they are. Gone: `ParticlePass` and the pass name "Particles" (`EffectSpritePass`, "Effect particles", draws them),
+  `vfx::Effects::particles`, `ParticleEmitter::particles()` and `drift()` (`alive()` counts them), and
+  `ParticleSettings::collisionDistance` (they collide all along their way). `maxParticles` is 65,536 at most.
+  Tests: `world.scene_emitter`, `render.effects_in_view`, `effects.rain_roof`.
+- **Levels of detail and impostors are settings of the model**, no longer of each plant, grass or spline that uses it. A
+  `.model` file has `lodSwitches` (the screen sizes levels change at) and `meshLevels` besides `autoLods` and `impostor`.
+  Gone: `FoliageType::lodMode`, `lodThresholds`, `autoLods`, `impostor`, `meshLevels`; `GrassLayer::lodDistances`;
+  `SplineInstancer::impostor`; `LodVariant::impostorSettings` (now `settings`). Move a project's values into its models
+  once with `python tools/convert_lods.py <project>/assets` (`--check` only says what it would do; it reports models whose
+  users disagreed, and which value it took). Files with the old fields still load, without them, and the log says so.
+  Plants are made anew when their model's settings are saved, and packages contain the `.model` files. In code:
+  `lodChainOf()` (`LodModel.hpp`) gives a model variant's chain. Test: `world.foliage_model_lods`.
+- **Terrain sectors cook again** once (the ground under roads at rivers changed: see Fixed).
+- **Music moods and ambient layers are files that scenes share**, no longer components on objects. A scene has one
+  `MusicPlayer` (`moods`, the `mood` it starts with) and one `AmbiencePlayer` (`layers`), which list `.mood` and `.ambience` files.
+  Convert the scenes of a project once with `python tools/convert_audio.py <project>/assets` (`--check` only says what it
+  would do): they sound the same. In code: `MusicMood` and `AmbientLayer` are plain structs now (the files' content;
+  `MusicMoodDesc` is a deprecated name of the former), and the class behind `audio().music()` is `MusicSystem`, as `MusicPlayer` is the
+  component: `auto&` needs no change. To change the music: `ve::MusicPlayer::find(scene())->setMood("Night")`, `pushMood`,
+  `popMood`; `AmbiencePlayer::setLayerOn("Crickets", false)`. Tests: `audio.scene_music`, `audio.scene_ambience`.
+- **Sub-biomes override a biome in general**, instead of scaling grass and trees by fixed fields. `TerrainSubBiome::foliage` and
+  `grass` are lists of `SubBiomePlant` (a plant, or `"*"` for all others; its density here, or times the biome's; grass
+  height), which replace `foliage`, `layers`, `grass`, `grassHeight`, `extraFoliage` and `extraGrass`. Files with those keys
+  are still read, and saved in the new form; a density of `extraFoliage` is no longer added to the biome's but is the density
+  there. Where sub-biomes overlap, later ones in the Terrain's list go over earlier ones. `TerrainData::foliageDensity()` and
+  `grassDensity()` instead of `foliageFactor()` and `grassFactors()`; `ground(layer)` instead of `biomeTextured()` and
+  `biomeMaterial()`. What a sub-biome can do now is under Added.
+- **Savanna's `SAVANNA_BACKLIT` and "Backlit leaves" setting are gone**: they were a second switch for
+  `RendererSettings::translucency`, which every game has in `VideoSettings` ("Light through leaves") and as `VE_TRANSLUCENCY`.
 - **Biomes, sub-biomes, foliage and grass are files that scenes share**, no longer part of a scene. A Terrain lists
   `.biome` and (new) `.subbiome` files, and grows the `.foliage` and `.grass` files they list by itself. Convert the
   scenes of a project once with `python tools/convert_biomes.py <project>/assets` (`--check` only says what it would
@@ -143,6 +173,24 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Buffer addresses are always on** (`Device::bufferAddress`; every Vulkan 1.3 device has them).
+  `DeviceOptionalExtensions::bufferDeviceAddress` is gone: remove it where you set it.
+- **Everything the build downloads is pinned to exact content**: libraries by SHA-256 or commit, GitHub actions by commit,
+  the Windows build's Vulkan SDK and `aqtinstall` by SHA-256. A download that differs stops the build. The engine package
+  has a `SHA256SUMS`, and the build's summary gives the download's SHA-256. The Windows build uses Vulkan SDK 1.4.363.1
+  (1.3.296.0 can't be downloaded any more). Check: `tools/check_pins.py`.
+- **Particles and fires out of the camera's view aren't drawn**: they no longer cost sorting and vertex work, or take the place of
+  nearer ones once there are more than `ParticlePass::kMaxInstances`. New: `ParticlePass::drawn()`, `FirePass::drawn()`. Test:
+  `render.effects_in_view`.
+- **The tests no longer read the demo game.** The testbed and `tools/test_editor.py` make the worlds, models and sounds
+  they need; the editor's `savanna` check is now `project`, on a new project. Gone, unused: `AudioBus::appliedLowpass`
+  (internal). Tests: `render.creatures`, `worldgen.*`, `project` and `panels` in `tools/test_editor.py`.
+- **The sandbox's jungle plants are lighter** ([docs/20-jungle-foliage.md](docs/20-jungle-foliage.md)): level 1 has 31
+  to 81 % fewer triangles and level 2 up to 78 % fewer (the two palms' a little more), with the same silhouettes (`Level` in
+  `tools/blender/jungle/plants.py`), leaf cards follow their leaf's outline, the three leaf atlases are one
+  (`jungle_leaves`, 42 % fewer texels at the same detail, `pack.py`), and tree impostors take a quarter of the memory. At 1080p on
+  an RTX 5070 Ti Laptop the jungle takes 9 to 17 % less GPU time and 0.25 to 0.5 GB less video memory. The jungle
+  tree, palm and fern of `tools/foliage` got the same, for River Basin's jungle (7 to 8 % less GPU time).
 - **Dense vegetation draws much faster**, with and without ray tracing (docs/01-architecture.md 5.6, 5.6a, 5.6b):
   - Impostors, and the game's own fragment programs in `.material` files and grass, go through the depth pre-pass. The game's own need
     the marker `// @ve-light-visibility`, which says they drop the pixels the built-in program drops; the log names a
@@ -162,7 +210,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   - `Renderer::FullscreenPipelineDesc::vertex` and `depthWrite`: passes that cover part of their target, or write depth.
 - **Other looks of a plant (`FoliageType::states`) get no impostor** from the type's `impostor`: they are drawn as meshes at every
   distance. Each took as much video memory as the plant's own. A model whose `.model` file has `"impostor": true` keeps it.
-  Test: `world.foliage_state_meshes`.
+  Test: `world.foliage_model_lods`.
 - `VE_BENCH` prints the triangles instances draw, per LOD and in shadow maps (`InstanceStats::trianglesLod`, `trianglesShadow`).
 - **Play (F2) in `veditor` plays in the editor's view**; **Play standalone** (Shift+F2, Game menu, toolbar) runs the
   game in a window and process of its own, as Play did before. A game's own Quit (`Engine::quit()`) now only stops
@@ -371,11 +419,82 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   the editor does: scenes, components, assets, terrain, the World Builder, code builds, Play and packaging, with undo, and pictures
   and videos of the scene and the running game; also without a window. Off until `veditor --mcp on`; only programs of your own
   account can connect, and nothing of it is in packaged games. New commands, panels, types and fields are there by themselves.
-  [docs/30-ai-agents.md](docs/30-ai-agents.md). Tests: `agents`, `mcp`, `mcp_allowed` in `tools/test_editor.py`.
+  [docs/33-ai-agents.md](docs/33-ai-agents.md). Tests: `agents`, `mcp`, `mcp_allowed` in `tools/test_editor.py`.
 - `Renderer::readFrame()` gives the next frame's pixels to a function, `PhotoCaptureSettings::done` a photo's; `log::history()` has the
   newest log lines; `Engine::setFixedFrameTime()` makes every frame take the same game time. Tests: `render.read_frame`, `core.log_history`.
 - `Editor` for programs: `beginGroup()` / `endGroup()` / `cancelGroup()` make several changes one undo step, `view()` / `setView()` /
   `frameSelection()`, `pickObject()`, `brushTerrain()`, `placePlants()`, `erasePlants()`. Tests: `editor.scripted*`.
+- **Grass mixes several meshes**: every model in `GrassLayer::mesh` ("a.gltf | b.gltf", or the variants in one file) stands
+  in the field equally often, where only the first one did. The tallest is as tall as the heights say, the others in
+  proportion. A grass whose file holds several variants shows them all now. In code: `GrassLod::variant`,
+  `GrassPass::variantCount()`. Test: `render.grass_variants`.
+- **Effect files and an effect editor**: sparks, dust, splashes, lights, marks and sounds that play together, made
+  without code in `vfxeditor`, a window of its own: a timeline, the values, and the effect playing on a small stage by day,
+  evening or night, with a wall or water if wanted. The editor opens it for an effect file. Place one by dragging it into the scene
+  (`vfx::EffectPlayer`) or play it with `vfx::play(file, position, {.direction = normal})`. Particles live, collide and are
+  sorted on the GPU, glow, take the scene's light or look wet, and can leave stains. Six examples to start from. A game adds
+  its own layers and modules by registering a class: [docs/31-effect-files.md](docs/31-effect-files.md). Tests: `effects.*`,
+  `audio.effect_sound`, `effects` in `tools/test_editor.py`.
+- **Curves and gradients as fields** (`ve::Curve`, `ve::Gradient`), drawn in the editor; `FieldRef::fromTo()` for ranges;
+  `TypeBuilder::kindOf<Base>()` with `TypeRegistry::kindsOf<Base>()` and `makeKind<Base>()`; `TypeRegistry::version()`.
+  Test: `effects.curves`.
+- **Data files can be dragged into the view** if their type names a component (`AssetTypeInfo::component`, `field`).
+- **Decals can follow an object and change**: `DecalSystem::follow()`, `setLook()`. Test: `effects.layers`.
+- **Smoke and fire volumes in effect files**: the Volume layer, simulated on the GPU, recorded the first time and played
+  from then on, or simulated live with wind. They throw shadows (`Renderer::setSunFilter`, for any pass that dims the sun)
+  and have motion vectors. Tests: `effects.volume*`.
+- **Smoke that an effect's own lamps light**: `lampLight` of a Volume layer (0, the usual, is off), for a flare in its smoke
+  or a fire under pale smoke (`signal_smoke.effect`, `smoky_fire.effect`). In code: `EffectRun::lamp()`,
+  `EffectInstance::lamps()`. Test: `effects.volume_lamps`.
+- **Explosions**: effect layers for debris, trails, camera shake, events and other effects, and examples of a grenade and a
+  barrel. Tests: `effects.debris`, `effects.trail`, `effects.moments`.
+- **`vfx::impact()`** plays what an impacts file (`.impacts`) says for the surface that was hit, and
+  **`vfx::playForEveryone()`** plays an effect for every player. Tests: `effects.impacts`, `net.session`.
+- **Water in effects**: the Splash layer, particles that end on water, `vfx::waterImpact()` for shots into it, and
+  **`vfx::WaterWake`**, the wake and spray of a hull. The sea (`vfx::Water`) has ripples, foam and wakes like rivers and
+  lakes. `ve::waterAt()` and `ve::waterCrossing()` know it too. Shaders have 16 global parameters (were 8).
+  Tests: `effects.water_hits`, `effects.wake`.
+- **Effects over an area**: `vfx::AreaEffect` plays an effect file all over ground that a game marks in its `vfx::Area`, and
+  tints it, makes it glow or lays its grass low (`Renderer::setGroundLook`, `ve_ground.glsl`). Particles can face
+  *Upright*, and there is a *Flame* picture. Tests: `effects.area`, `effects.area_plays`, `effects.area_ground`.
+- **Effects quality**: `RendererSettings::effectsQuality`, a choice in `VideoSettings`, sets what effects may cost the graphics
+  card. Over it, `vfx::EffectBudgetPass` makes the smallest give way first. Test: `effects.budget`.
+- **Turn into an effect file**, a button below a `ParticleEmitter` or `Fire` in the inspector (`vfx::effectOf()` in code).
+  Test: `effects` in `tools/test_editor.py`.
+- **Savanna's grass burns**: light it with G. The fire follows fuel, wind and slope, stops at bare ground and water, hurts, and
+  leaves black ground that grows back; it is saved and the same for all players.
+- **`Camera::viewOffset`, `viewTurn`**: move the view without moving the camera's object. Test: `effects.moments`.
+- **3D textures in the render graph** (`GraphTextureDesc::depth`), and `ve_storage.glsl` to write to storage images from
+  compute shaders by bindless index. Test: `effects.volume`.
+- **Preview window** in the editor: one model, plant, grass, prefab or material on its own (**Preview** in the Assets panel). Turn
+  it, move it away and see which level or impostor the game draws there, where each level ends and what it costs, or look
+  at any level closely, with its triangles' edges if you like (**Wireframe**). In code: `ve::ui::PartsRenderer`. Tests: `render.parts_preview`, `panels` in `tools/test_editor.py`.
+- **Listen in the Assets panel is a player**: pause, stop, and a slider to any place in the sound. It never plays twice at
+  once, and ends when another file is selected. In code: `ve::ClipPlayer`. Tests: `audio.clip_player`, `panels` in
+  `tools/test_editor.py`.
+- **A button in each field that names an asset goes to it**: shown in the Assets panel, and opened if it is a file edited in
+  the editor. Also in lists, and for biomes and sub-biomes by name (`FieldChoice::asset` for choices of your own).
+- **A `TerrainMask` can lay a biome** (`biome`), not only a sub-biome: a patch of jungle in the savanna. **Lay** next to each
+  biome in the terrain's Tools makes one. Test: `world.biome_mask`.
+- **Roads take on the land's colour**: `TerrainSpline::landTint` (0..1) tints the road's material towards the ground beside
+  it, so one dirt road looks different in the jungle and in the savanna. The material needs `vertexColorWeight` 1. In code:
+  `TerrainData::landColor()`, `AssetManager::averageColor()`. Test: `world.road_tint`.
+- **Kinds of assets of a game's own**: `TypeBuilder::asset({.extension = ".weapon", .title = "Weapon"})` makes a registered struct a
+  kind of data file. The editor lists, makes and edits its files, also for types in a project's `code/`, and
+  `ve::assetData<Weapon>(path)` reads one (docs/03-conventions.md). Tests: `assets.data_types`, `code` in `tools/test_editor.py`.
+- **Sub-biomes: a ground, a place and a parent of their own.** `ownGround` gives one its own colours and ground material;
+  `parent` keeps it inside one biome; with a `coverage` it lies by itself, by height, slope and patches. It can replace
+  all of the biome's foliage or grass (a clearing) or change single plants. Editor: a form for it, and **Lay** in the
+  terrain's Tools makes an area. Test: `world.sub_biomes`.
+- **Show where it grows**: the terrain's Tools colour the ground by where a biome, a sub-biome, a plant or a grass is
+  expected, by all its rules. In code: `Terrain::spread()`, `Terrain::setOverlay()` (any picture over the ground),
+  `FoliageSystem::expected()`. Tests: `world.sub_biomes`, `panels` in `tools/test_editor.py`.
+- **`environment` rules of plants can be turned round**: `"!moisture:0.7..1"` keeps a plant off wet ground. The editor has a row for
+  each rule (within / not within, from, to, softness) instead of a line of text; your own fields get that with
+  `FieldRef::ranges()`. Test: `world.environment_maps`.
+- **New assets by category**: right-click in the Assets panel, or Assets > New, has a submenu for each category.
+- **Meshes as decals**: materials in Ground mode have a depth bias, so a mesh may lie exactly in the surface it marks.
+  `ShaderDesc::depthBias` and `PipelineBuilder::depthBias()` for shaders of your own. Test: `render.mesh_decal`.
 - Savanna's river basin: two patrols and two travellers walk its roads (`Squad`, `Route`), and egrets and other birds fly over (`Flock`).
 - **HDR output**: `RendererSettings::hdrOutput` shows the picture in HDR on displays in HDR mode (HDR10, or scRGB where that
   is all there is): lamps, fire and the sun go past white up to the display's peak, the rest stays as bright as in SDR.
@@ -2081,6 +2200,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 
 ### Fixed
 - The first plants placed by hand on a terrain are saved with the scene and can be undone. Test: `editor.scripted_terrain`.
+- **Opening a project with the editor of another checkout** built its code against the engine used before, and the editor crashed
+  loading it ("bad function call"). Test: `code` in `tools/test_editor.py`.
+- **A road that crosses a river no longer dams it**: the road goes down into the river's bed (a ford) instead of lifting the
+  bed to its own height. Test: `world.road_ford`.
+- A grass whose `environment` rules changed while the scene was open kept growing by the old ones.
+- **Foliage layers that share a material sway by their own wind**: `FoliageType` wrote its sway, flutter, branch sway and height
+  into the materials of its meshes, so of the layers using one `.material` file (or one model) the last one's counted for all:
+  a palm's fronds beside knee-high herbs moved off its trunk. Each layer's wind now goes on a copy that follows the shared
+  material (new: `StandardMaterial::windCopy`); variants of different height in one layer get their own too. No more draw calls.
+  Editing a material file no longer stops the wind of the plants using it. A mesh placed by hand with a plant's material no
+  longer sways because the plant does: use `windCopy` or `setWind`. Test: `render.wind_shared_material`.
 - **Play in the editor's view showed the game from the editor's camera** in scenes without a Camera of their own, whose game makes
   one with its player: it looked as if the player couldn't be moved. The view goes to the game's camera as soon as there
   is one. The game also gets the keys and the mouse at once: before, they stayed with the toolbar Play was pressed in.

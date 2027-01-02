@@ -5,6 +5,8 @@
 // depth-based colour and soft shores (reads SceneDepth), sky reflections (the
 // atmosphere's sky LUT) and rain ripples (the weather's wetness). From inside
 // it the camera sees UnderwaterPass's fog, caustics and god rays.
+// Ripples, foam and wakes show on it as on rivers and lakes, and things float in
+// it: it tells the scene's ve::WaterSurface where it is.
 // A scene object (registered "Water"): place it and set its size.
 // =============================================================================
 
@@ -27,6 +29,8 @@ class Water : public ve::GameObject {
 public:
     Water() : GameObject("Water") { runInEditor = true; }
     void start() override;
+    void update(float dt) override;
+    void onDestroy() override;
 
     glm::vec2 size{640.0f};  ///< Plane size in metres (x, z), centred on the object.
     glm::vec4 deepColor{0.05f, 0.09f, 0.06f, 1.0f};  ///< Colour of deep water (linear RGBA).

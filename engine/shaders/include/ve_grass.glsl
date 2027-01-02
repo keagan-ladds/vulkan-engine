@@ -28,6 +28,7 @@
 #define VE_GRASS_GLSL
 
 #include "ve.glsl"
+#include "ve_ground.glsl"
 
 // Fields other than `visible`, `mask`, `fade`, `distance`, `lodDistance` and `density` are only
 // filled in for visible clumps.
@@ -137,6 +138,12 @@ VeGrassClump veGrassClumpAt(VeMaterial m, vec4 tile, float i)
         ? (c.mask.y <= 0.5 ? mix(m.params[1].rgb, m.params[2].rgb, c.mask.y * 2.0) : mix(m.params[2].rgb, m.params[8].rgb, c.mask.y * 2.0 - 1.0))
         : mix(m.params[1].rgb, m.params[2].rgb, c.mask.y);
     c.color = tint * (0.85 + 0.3 * veGrassHash(xz, 3.1, vec2(5.0)));
+    vec4 areas = veGroundAreas(xz);
+    if (areas != vec4(0.0)) {
+        c.color = veGroundTint(c.color, areas);
+        c.height *= veGroundGrass(areas);
+        c.visible = c.height > 0.02;
+    }
     return c;
 }
 

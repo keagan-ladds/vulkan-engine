@@ -12,13 +12,6 @@
   "windSway": 0.02,
   "windBranch": 0.05,
   "windFlutter": 0.006,
-  "impostor": true,
-  "meshLevels": 3,
-  "lodThresholds": [
-    0.45,
-    0.18,
-    0.05
-  ],
   "promoteDistance": 8,
   "promoteType": "ChoppableTree",
   "spacing": 48,

@@ -407,6 +407,7 @@ void Renderer::createDefaults()
     ground.name = "StandardGround";
     ground.queue = RenderQueue::Ground;
     ground.rayTracing = RayTracedSurface::None;
+    ground.depthBias = 1.0f; // (a mesh decal may lie exactly in the surface)
     m_builtinShaders[size_t(BuiltinShader::StandardGround)] = createShader(ground);
 
     ShaderDesc unlit = standard;
@@ -768,6 +769,9 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
     VkDevice dev = m_device.handle();
     const auto binding = Vertex::binding();
     const auto attributes = Vertex::attributes();
+    // ShaderDesc::depthBias = 1: more than what two meshes in one plane differ
+    // by after their own transforms, hundreds of metres from the origin.
+    constexpr float kSurfaceDepthBias = 200.0f, kSurfaceSlopeBias = 2.0f;
 
     PipelineBuilder b;
     b.layout(m_pipelineLayout);
@@ -795,7 +799,8 @@ VkPipeline Renderer::buildMeshPipeline(const ShaderDesc& desc, PassKind kind)
             .colorAttachment(kSceneNormalFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .colorAttachment(kSceneAlbedoFormat, BlendMode::Opaque, desc.queue < RenderQueue::Transparent && desc.blend == BlendMode::Opaque)
             .depthAttachment(kDepthFormat)
-            .depthTest(desc.depthTest, desc.depthWrite && kind == PassKind::Forward, VK_COMPARE_OP_GREATER_OR_EQUAL);
+            .depthTest(desc.depthTest, desc.depthWrite && kind == PassKind::Forward, VK_COMPARE_OP_GREATER_OR_EQUAL)
+            .depthBias(kSurfaceDepthBias * desc.depthBias, kSurfaceSlopeBias * desc.depthBias);
     } else if (kind == PassKind::DepthPrepass) {
         vert = loadShader(desc.vertex);
         frag = loadShader(desc.depthFragment);
@@ -1606,10 +1611,23 @@ void Renderer::fillGlobals(const Time& time)
     g.builtinTextures = glm::uvec4(m_graph->sampled(m_sceneDepth), m_graph->sampled(m_sceneColor),
                                    m_graph->sampled(m_sceneNormal), m_environment.skyEnvironmentTexture);
     for (uint32_t i = 0; i < kGlobalParamCount; ++i) g.globalParams[i] = m_globalParams[i];
+    for (int i = 0; i < 3; ++i) g.sunFilter[i] = m_sunFilter.rows[i];
+    g.sunFilterMap.x = m_sunFilter.texture;
+    m_groundLook.write(g);
     const float sceneWhite = std::clamp(m_settings.hdrSceneWhite, 80.0f, 500.0f);
     const float interfaceWhite = std::clamp(m_settings.hdrInterfaceWhite, 80.0f, 500.0f);
     g.display = m_hdrFrame ? glm::vec4(std::max(hdrPeak() / sceneWhite, 1.0f), sceneWhite / interfaceWhite, 1.0f, 0.0f)
                            : glm::vec4(1.0f, 1.0f, 0.0f, 0.0f);
+}
+
+void Renderer::GroundLook::write(FrameGlobals& g) const
+{
+    for (size_t i = 0; i < looks.size(); ++i) {
+        g.groundTint[i] = looks[i].tint;
+        g.groundGlow[i] = looks[i].glow;
+    }
+    g.groundLookWindow = glm::vec4(middle, size, 0.0f);
+    g.groundLookMap.x = texture;
 }
 
 void Renderer::uploadFrameData(FrameSlot& slot, uint32_t slotIndex)

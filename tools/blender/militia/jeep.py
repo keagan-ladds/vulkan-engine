@@ -93,10 +93,6 @@ def _mark(bm):
     return len(bm.verts)
 
 
-def mirror_y(pts):
-    return [(x, -y, z) for x, y, z in pts]
-
-
 class Parts:
     """bmeshes collected per material key, turned into objects at the end."""
 

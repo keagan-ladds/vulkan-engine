@@ -23,7 +23,6 @@ Requires Pillow (python3-pil) and numpy (terrain materials). Run from anywhere:
     python3 tools/generate_assets.py               (everything)
     python3 tools/generate_assets.py test_tree     (only the named generators)
 """
-import base64
 import json
 import math
 import os

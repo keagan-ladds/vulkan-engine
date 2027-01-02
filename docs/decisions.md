@@ -63,7 +63,8 @@ counts grow.
 VMA, ImGui, cgltf, stb and miniaudio are fetched at configure time and compiled
 into `ve_thirdparty` with warnings off. Vulkan, SDL2 and glm come from the
 system. **Why:** no vendored code in the repo, reproducible versions, small
-dependency surface.
+dependency surface. Each is pinned by the SHA-256 of its archive or by its commit,
+not by a tag alone: a tag can be moved, and the build would take what it finds.
 
 ### D10. Half-resolution volumetrics with ordered dither
 **Context:** full-resolution fog cost 25 ms on Iris Xe.
@@ -727,6 +728,8 @@ changes. A testbed test runs in seconds and points at the feature. The demo game
 editor's largest real project, so opening, building and playing it tests the editor.
 **Cost:** projects with code build only with Visual Studio, so the demo game doesn't run on
 Linux until the editor can build code there.
+**Later (2027-01):** no test reads `sandbox/` at all, so the demo game can move to a repository of
+its own. The editor's checks open a generated project instead.
 
 ### D52. Biomes and plants are files, and the terrain grows them (2026-12)
 **Decision:** a Terrain lists `.biome` and `.subbiome` files; those list `.foliage` and `.grass`
@@ -763,12 +766,54 @@ happen without remembering a switch.
 **Cost:** a crash the guards can't catch (heap corruption, `abort()`, an endless loop) now takes the
 editor with it unless one plays standalone; the recovery file has the unsaved work, at most a minute old.
 
-### D55. The editor for AI agents: a small MCP server beside it, general tools (2026-12)
+### D55. Moods, ambience and a game's data are assets of registered types (2027-01)
+**Decision:** a plain struct registered with `TypeBuilder::asset` is a kind of file: reflection gives the editor its New
+menu entry, its tile and its form, and `assetData<T>` reads it. Music moods and ambient layers are the
+first two; a scene has one `MusicPlayer` and one `AmbiencePlayer` that list files.
+**Alternatives:** moods as objects (as before: every scene had its own copies, and "change the music" meant finding
+an object by name); an asset base class with virtual load and save; a JSON schema beside the code.
+**Why:** scenes share the sounds, a game changes the mood through one component, and a game's items or
+weapons need no editor code.
+**Cost:** the system behind `audio().music()` had to give its name to the component; old scenes need a script.
+
+### D56. A sub-biome is a list of overrides, not a second kind of biome (2027-01)
+Extends D36. **Decision:** a `.subbiome` says what is different (plants one by one or all of them, the ground,
+both optional) over whatever biome it lies in, or over its `parent` only. It is laid by areas and water, or by the
+placement rules biomes have. Ground look and placement are the same structs as a biome's.
+**Alternatives:** make every such place a biome (an oasis then repeats its desert, and a clearing needs one for each
+biome it is in); biomes that inherit from a parent (the overlay blends at run time anyway, and weights would
+no longer say "desert" in the oasis, which ambience and plants go by); more fixed factors like grass height.
+**Why:** most such places keep nearly everything of the biome, and a change to the biome should reach them.
+**Cost:** one more thing that decides what grows at a point, so the editor shows the result on the ground. Each sub-biome
+with its own ground is another splat layer: a vertex still blends three.
+
+### D57. Levels of detail and impostors belong to the model (2027-01)
+**Decision:** a model's `.model` file says which levels are generated, whether it has an impostor and at what size on the
+screen each takes over. Plants, grass and things along splines have no such fields.
+**Alternatives:** both places, the plant's winning (as before: nobody could tell which counted); only the plant's (then
+cooking can't know about the impostor, and a model used twice is described twice).
+**Why:** how soon a mesh can be swapped for a coarser one depends on the mesh, and sizes on the screen already account
+for plants of different scale.
+**Cost:** one model can't change levels differently in two layers; that takes a copy of it, or `RendererSettings::lodBias`
+for all.
+### D58. Effects are edited in a program of their own (2027-01)
+Extends D49. **Decision:** `vfxeditor` edits effect files on a stage that it makes in code. It has no scene editor
+(`ve_editor`) in it, so no scene is open that could be saved or changed by mistake. The editor starts it, once for each
+project, and only places effects.
+**Alternatives:** panels in the editor (as before: they crowd it, and an effect is judged in whatever light the open scene
+has); a second scene in the editor's process (plants, shadows, decals, physics and the shaders' globals belong to the one
+scene that is drawn).
+**Why:** an effect is work of its own, like a model. Separate processes need nothing new from the engine: files that
+change on disk are read again anyway.
+**Cost:** a second process with its own memory on the graphics card. It can't build a project's code, so that is done in
+the editor first.
+
+### D59. The editor for AI agents: a small MCP server beside it, general tools (2026-12)
 **Decision:** `vemcp`, an MCP server on standard input and output, is started by the agent's program and passes
 calls over a local pipe to the project's open editor, or starts one (also without a window). 28 general tools: they
 look up what there is in the lists the editor itself uses (commands, panels, the type registry) instead of naming each
 feature. Off until the user turns it on (`veditor --mcp on`). A check fails when something in the editor isn't
-reachable. [30-ai-agents.md](30-ai-agents.md).
+reachable. [33-ai-agents.md](33-ai-agents.md).
 **Alternatives:** an HTTP server in the editor (a port that web pages and other users can try, so Origin checks
 and a token become the only wall; gone whenever the editor is, and the client has to be told the port); the editor
 itself as the server on standard input (each agent a new editor, never the one the user has open); a tool for each

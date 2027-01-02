@@ -16,7 +16,7 @@ void rememberProject(const std::filesystem::path& folder);
 /// Takes a project off the list (its files stay).
 void forgetProject(const std::filesystem::path& folder);
 
-/// Whether programs of this user may work the editor over MCP (docs/30-ai-agents.md): what
+/// Whether programs of this user may work the editor over MCP (docs/33-ai-agents.md): what
 /// allowAgents() said, or VEDITOR_MCP=1 / 0. Off until somebody turns it on.
 bool agentsAllowed();
 /// Turns that on or off for this user. Editors that are open notice within a second or two.

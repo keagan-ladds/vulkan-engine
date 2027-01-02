@@ -1,10 +1,10 @@
 {
   "version": 1,
   "mode": "Cutout",
-  "albedo": "textures/jungle/jungle_palm_albedo.png",
-  "normal": "textures/jungle/jungle_palm_normal.jpg",
-  "metallicRoughness": "textures/jungle/jungle_palm_orm.jpg",
-  "occlusion": "textures/jungle/jungle_palm_orm.jpg",
+  "albedo": "textures/jungle/jungle_leaves_albedo.png",
+  "normal": "textures/jungle/jungle_leaves_normal.jpg",
+  "metallicRoughness": "textures/jungle/jungle_leaves_orm.jpg",
+  "occlusion": "textures/jungle/jungle_leaves_orm.jpg",
   "alphaCutoff": 0.5,
   "baseColor": [
     1.0,

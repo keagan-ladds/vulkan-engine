@@ -105,7 +105,6 @@ private:
         bool hdr = false;               // HDR output, on displays that show it
         int hdrPeak = 0;                // kHdrPeaks (MainMenu.cpp); 0 = as the system says
         float hdrInterface = 0.29f;     // 0..1 -> 80..500 cd/m2 (200)
-        bool backlit = true; // leaves lit through from behind (standard material translucency)
         std::string playerName = "Player", address = "127.0.0.1";
         int port = 7777;
     } m_settings;

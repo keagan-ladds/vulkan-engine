@@ -18,11 +18,5 @@
   "farMaxInstances": 4000,
   "mesh": "models/foliage/baobab.gltf",
   "windSway": 0.01,
-  "windFlutter": 0.002,
-  "impostor": true,
-  "lodThresholds": [
-    0.28,
-    0.1,
-    0.035
-  ]
+  "windFlutter": 0.002
 }

@@ -56,6 +56,8 @@ nlohmann::json ModelSettings::toJson() const
                         {"impostorResolution", impostorResolution},
                         {"impostorAlphaCutoff", impostorAlphaCutoff},
                         {"impostorBackground", {impostorBackground.r, impostorBackground.g, impostorBackground.b}},
+                        {"lodSwitches", {lodSwitches.x, lodSwitches.y, lodSwitches.z}},
+                        {"meshLevels", meshLevels},
                         {"materials", nlohmann::json::object()}};
     for (const auto& [slot, file] : materials) j["materials"][slot] = file;
     return j;
@@ -73,6 +75,9 @@ void ModelSettings::applyJson(const nlohmann::json& j)
     impostorAlphaCutoff = std::clamp(j.value("impostorAlphaCutoff", impostorAlphaCutoff), 0.0f, 1.0f);
     if (auto it = j.find("impostorBackground"); it != j.end() && it->is_array() && it->size() == 3)
         impostorBackground = {(*it)[0].get<float>(), (*it)[1].get<float>(), (*it)[2].get<float>()};
+    if (auto it = j.find("lodSwitches"); it != j.end() && it->is_array() && it->size() == 3)
+        for (int i = 0; i < 3; ++i) lodSwitches[i] = std::max((*it)[size_t(i)].get<float>(), 0.0f);
+    meshLevels = std::clamp(j.value("meshLevels", meshLevels), 1, 3);
     if (auto it = j.find("materials"); it != j.end() && it->is_object())
         for (auto m = it->begin(); m != it->end(); ++m)
             if (m.value().is_string()) materials[m.key()] = m.value().get<std::string>();
@@ -80,7 +85,9 @@ void ModelSettings::applyJson(const nlohmann::json& j)
 
 uint64_t ModelSettings::cookHash() const
 {
-    const std::string s = toJson().dump();
+    nlohmann::json j = toJson();
+    for (const char* drawing : {"lodSwitches", "meshLevels"}) j.erase(drawing); // (read when it's drawn)
+    const std::string s = j.dump();
     uint64_t h = 1469598103934665603ull;
     for (unsigned char c : s) {
         h ^= c;
@@ -909,6 +916,7 @@ std::shared_ptr<Model> buildModel(Renderer& renderer, const ModelData& data, Ass
 {
     auto model = std::make_shared<Model>();
     model->name = data.name;
+    model->settings = std::make_shared<const ModelSettings>(settings);
     BuildContext ctx{renderer, data, assets, modelPath.parent_path(), *model, {}};
 
     for (const ModelMaterialData& m : data.materials) model->materials.push_back(buildMaterial(ctx, m, settings, dependencies));

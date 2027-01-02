@@ -5,6 +5,7 @@
 #define VE_GRASS_LIGHT_GLSL
 
 #include "ve_lighting.glsl"
+#include "ve_ground.glsl"
 
 // Whether the field's shadows are in the sun's shadow map at `worldPos` (1), not (0) or fading out (between).
 float veGrassShadowMapped(VeMaterial m, VeDirectionalLight L, vec3 worldPos)

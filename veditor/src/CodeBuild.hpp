@@ -121,6 +121,10 @@ private:
     int m_builds = 0;
 };
 
+/// The newest code built for a project that this program can load, without building or looking at the sources.
+/// @return its game.dll, "" if there is none
+std::filesystem::path newestModule(const ve::GameProject& project);
+
 /// Opens a source file at a line in VS Code (or what the system opens it with).
 void openSource(const std::filesystem::path& file, int line);
 

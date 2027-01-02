@@ -220,14 +220,15 @@ void RenderGraph::createImage(GraphTexture& tex)
 
     ImageDesc img;
     img.format = d.format;
-    img.extent = {tex.extent.width, tex.extent.height, 1};
+    const bool volume = d.depth > 0;
+    img.extent = {tex.extent.width, tex.extent.height, volume ? d.depth : 1};
     img.mipLevels = d.mips;
     img.layers = d.layers;
-    img.viewType = d.viewType;
+    img.viewType = volume ? VK_IMAGE_VIEW_TYPE_3D : d.viewType;
     img.perLayerViews = d.perLayerViews;
     img.debugName = tex.name.c_str();
     img.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
+                (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : volume ? 0 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
                 (d.storage ? VK_IMAGE_USAGE_STORAGE_BIT : 0) | d.extraUsage;
     tex.image = device.createImage(img);
     tex.state = {};

@@ -28,7 +28,7 @@ use these, and they're what game code should use.
 | Area | Headers / APIs |
 |---|---|
 | Scene model | `GameObject`, `Component`, the lifecycle hooks, `Scene` (`spawn`, `find*`, `forEach`, `findById`), `Transform`, `ObjectRef` / `ComponentRef` |
-| Data | Reflection (`VE_REGISTER_TYPE`, `TypeBuilder` fields), scene / prefab / save-game files (versioned; old files keep loading), `ve::save`, `Saveable`, `prefab::instantiate` |
+| Data | Reflection (`VE_REGISTER_TYPE`, `TypeBuilder` fields), data files (`TypeBuilder::asset`, `assetData<T>`), scene / prefab / save-game files (versioned; old files keep loading), `ve::save`, `Saveable`, `prefab::instantiate` |
 | Input | `Input` actions, axes, gamepads, rebinding |
 | Physics | `Rigidbody`, `Collider`, `CharacterController`, joints, collision layers / surfaces, `PhysicsWorld` queries |
 | Rendering for games | `MeshRenderer` (incl. `isStatic` / `refresh`), `Camera`, lights, `StandardMaterial`, custom materials and passes (`RenderPass`, `FullscreenPass`), `InstanceGroup`, `ve::buildLodChain`, `RendererSettings` |

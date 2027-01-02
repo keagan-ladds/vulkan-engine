@@ -13,7 +13,7 @@ huts muffle `Weather` and `Ambient`, but not `Music`.
 ## Music (`ve/audio/Music.hpp`)
 A **mood** is a playlist: tracks, shuffle, a random silent gap between tracks,
 a volume and a crossfade time. One mood plays at a time:
-- **The base mood:** `setMood("Explore")`, or a `MusicMood` with `playOnStart`.
+- **The base mood:** `setMood("Explore")`, or `MusicPlayer::mood`.
 - **Pushed moods override the base:** `pushMood("Combat", 10)` /
   `popMood("Combat")`.
   - The highest priority wins; on ties, the latest push wins.
@@ -29,20 +29,36 @@ void onCombatStarted() { ve::Engine::get().audio().music().pushMood("Combat", 10
 void onCombatEnded()   { ve::Engine::get().audio().music().popMood("Combat", 4.0f); }
 ```
 
-In scenes:
-- **`MusicMood` component:** the object's name is the mood name.
-  `tracks = "audio/a.ogg; audio/b.ogg"`.
-  When its scene is closed the track fades out and nothing is the base mood any more;
-  if the next scene has a mood of the same name with that track, it plays on.
+A mood is an asset: a `.mood` file (Assets > New > Audio > Music mood) with its `tracks`,
+`volume`, `shuffle`, `gap` and `fadeIn`. Scenes share it. In a scene:
+- **`MusicPlayer` component** (Create > Audio > Music player; one per scene): `moods` lists the
+  files the scene plays (a mood is called by its file's name), `mood` the one it starts with. When its scene is closed the track
+  fades out and nothing is the base mood any more; if the next scene's player has a mood of the
+  same name with that track, it plays on. Game code finds it and changes the mood:
+
+```cpp
+if (auto* music = ve::MusicPlayer::find(scene())) {
+    music->setMood("Night");            // the base mood
+    music->pushMood("Combat", 10, 1.0f); // over it, until popMood("Combat")
+}
+```
+
 - **`MusicZone` component:** pushes `mood` while the listener is within
   `radius`. With `height > 0` the zone is a vertical cylinder. `exitMargin`
   stops it flapping at the edge.
+
+`audio().music()` (`MusicSystem`) is what plays; code without a scene's player adds moods
+to it with `addMood`.
 
 Tracks are streamed from disk. The debug panel (F1, Audio) shows the current
 mood and pushes, and has buttons to switch mood or skip a track.
 
 ## Ambience (`ve/audio/Ambience.hpp`)
-An `AmbientLayer` is a looping bed and/or random one-shots around the listener.
+A layer (`AmbientLayer`) is a looping bed and/or random one-shots around the listener. It is an
+asset, a `.ambience` file (Assets > New > Audio > Ambient layer). The scene's **`AmbiencePlayer`**
+component lists the `layers` it plays and has one `volume` for all; game code switches single ones:
+`ve::AmbiencePlayer::find(scene())->setLayerOn("Crickets", false)`.
+
 Its level is `time × biome × parameters`, smoothed over `fadeTime`:
 
 | Field | Meaning |
@@ -67,9 +83,12 @@ You can view and edit them in the debug panel.
 Edit mode plays ambient layers and sources, heard from the editor's camera. Music waits
 for the game: the engine calls `audio().music().setHeld(true)`, and moods can be set and
 pushed but open no track. Play and Stop call `audio().restart(scene)`: one-shots, tracks and
-pushed moods end, then the sources, layers and the mood with `playOnStart` start as in a
+pushed moods end, then the sources, layers and the player's `mood` start as in a
 scene just opened. While the game runs standalone (its own window), `audio().setPaused(true)` holds
 every bus but `AudioSystem::kToolBus` ("Tools", for previews).
+
+A `ve::ClipPlayer` plays one sound that can be paused, moved through (`seek`, `position`, `length`, in
+seconds) and stopped: the Assets panel's player, or a tape recorder in a game. It reads the whole file.
 
 ## Savanna
 - **Music:**
@@ -86,4 +105,14 @@ every bus but `AudioSystem::kToolBus` ("Tools", for previews).
 - **Placeholder sounds:** these are synthesized by
   `tools/generate_ambience.py` into `assets/audio/ambience/`. Replace the files,
   or point the layers at other files in the editor.
-- **Tests:** `audio.music` (moods pushed and popped) and `audio.zones` in the testbed.
+- **Tests:** `audio.clip_player`, `audio.music` (moods pushed and popped), `audio.scene_music`, `audio.scene_ambience` and
+  `audio.zones` in the testbed.
+
+## Scenes from before 2027
+Moods and ambient layers were components (`MusicMood`, `AmbientLayer`) on objects of a scene. Make
+files of them once; the scenes sound the same afterwards:
+
+```
+python tools/convert_audio.py <project>/assets --check    # says what it would do
+python tools/convert_audio.py <project>/assets
+```

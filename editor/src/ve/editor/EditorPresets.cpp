@@ -182,6 +182,24 @@ const std::vector<Entry>& entries()
              r.components.push_back(component("AudioSource"));
              return r;
          }},
+        {{"Audio", "Music player", "The scene's music: lists the moods it has (.mood files) and the one it starts with"},
+         [](const Biomes&) {
+             Recipe r;
+             r.components.push_back(component("MusicPlayer"));
+             return r;
+         }},
+        {{"Audio", "Ambience player", "The scene's ambience: lists the layers it has (.ambience files), each heard at its hours and in its biomes"},
+         [](const Biomes&) {
+             Recipe r;
+             r.components.push_back(component("AmbiencePlayer"));
+             return r;
+         }},
+        {{"Audio", "Music zone", "Another mood of the scene's music player while the listener is near"},
+         [](const Biomes&) {
+             Recipe r;
+             r.components.push_back(component("MusicZone"));
+             return r;
+         }},
         {{"Audio", "Audio zone", "Changes what is heard inside it: this one quietens the weather, as indoors"},
          [](const Biomes&) {
              Recipe r;
@@ -202,6 +220,22 @@ const std::vector<CreatePreset>& Editor::createPresets()
         return out;
     }();
     return list;
+}
+
+GameObject* Editor::createSubBiomeArea(const std::string& subBiome)
+{
+    const glm::vec3 p = placePoint();
+    return createObject({{"type", "GameObject"}, {"name", subBiome}, {"position", {p.x, p.y, p.z}},
+                         {"components", Json::array({component("TerrainMask", {{"subBiome", subBiome}, {"radius", 20.0f}})})}},
+                        nullptr, "Lay " + subBiome);
+}
+
+GameObject* Editor::createBiomeArea(const std::string& biome)
+{
+    const glm::vec3 p = placePoint();
+    return createObject({{"type", "GameObject"}, {"name", biome}, {"position", {p.x, p.y, p.z}},
+                         {"components", Json::array({component("TerrainMask", {{"biome", biome}, {"radius", 30.0f}, {"falloff", 10.0f}})})}},
+                        nullptr, "Lay " + biome);
 }
 
 GameObject* Editor::createPreset(const std::string& name)

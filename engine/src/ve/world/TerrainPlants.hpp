@@ -6,7 +6,7 @@
 // A biome file lists plants (".foliage") and grasses (".grass"), each with a
 // density. All files the terrain's biomes mention become one layer each: its
 // density at a point is the sum over the biomes of (the biome's weight there x
-// the density it gives the plant), plus what sub-biomes add. So a plant that
+// the density it gives the plant), changed where sub-biomes say so. So a plant that
 // several biomes list blends across their borders and is never planted twice.
 //
 //   Terrain   biomes: savannah.biome {foliage: [Acacias.foliage: 1], grass: [Dry.grass: 1]},

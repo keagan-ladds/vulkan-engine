@@ -1,5 +1,5 @@
 // vemcp - lets an AI agent work the editor: an MCP server that the agent's program starts, and that
-// passes the tools' calls on to the editor of a project (docs/30-ai-agents.md).
+// passes the tools' calls on to the editor of a project (docs/33-ai-agents.md).
 //
 //   vemcp <project folder>     speaks MCP on its standard input and output until the input ends
 //   vemcp --tools              prints the tools and ends

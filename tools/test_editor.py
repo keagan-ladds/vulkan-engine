@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import wave
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from mcp_client import Client, ToolError
@@ -44,14 +45,16 @@ class Env:
         self.exe = build / "veditor" / f"veditor{end}"
         self.work, self.shots = work, shots
 
-    def run(self, name, *args, timeout=240, **env):
+    def run(self, name, *args, timeout=240, program="veditor", **env):
         e = dict(os.environ, VE_HEADLESS="1", VE_FIXED_DT="0.0166667", VEDITOR_SETTINGS_DIR=str(self.work / f"settings-{name}"), **env)
         if self.shots:
             e["VEDITOR_SHOTS"] = str(self.shots)
         log = self.work / f"{name}.log"
         with open(log, "w") as f:
-            code = subprocess.run([str(self.exe), *map(str, args)], env=e, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=self.exe.parent).returncode
+            code = subprocess.run([str(self.exe.with_stem(program)), *map(str, args)], env=e, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=self.exe.parent).returncode
         text = log.read_text(errors="replace")
+        if code not in (0, 1):  # (it died: 0xc0000005 = access violation, 0xc0000409 = corruption noticed)
+            print(f"  {name}: ended with exit code {code & 0xffffffff:#x}", flush=True)
         for line in text.splitlines():
             if line.startswith("[veditor]") or "Fatal" in line or "Validation Error" in line:
                 print(f"  {name}: {line}", flush=True)
@@ -157,9 +160,10 @@ def pack_index(file):
     return zstd.decompress(data[offset:offset + stored])
 
 
-def check_savanna(env):
-    """The demo game, sandbox/: a big project with much code opens, builds and plays."""
-    code, text = env.run("savanna", ROOT / "sandbox", VEDITOR_AUTOTEST="project")
+def check_project(env):
+    """A project with code, the way a user opens it: it builds, its scene is whole, it plays in the view."""
+    folder = with_code(env, "project", "Spin.cpp")
+    code, text = env.run("project", folder, VEDITOR_AUTOTEST="project")
     expect("it opens, builds and plays", code == 0, text[-1500:])
 
 
@@ -199,11 +203,55 @@ def check_hub(env):
     expect("the start window opens and closes", code == 0 and shot.exists(), text[-600:])
 
 
+def write_assets(assets):
+    """A model (a post), a texture and two sounds for the asset browser."""
+    for kind in ("models", "textures", "audio"):
+        (assets / kind).mkdir(parents=True, exist_ok=True)
+    # The post: a box of 24 corners, so that every side has its own normal.
+    half, height = 0.075, 1.27
+    points, normals, indices = [], [], []
+    for axis in range(3):
+        for sign in (-1, 1):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            first = len(points)
+            for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                corner = [0, 0, 0]
+                corner[axis], corner[u], corner[v] = sign, a * sign, b
+                points.append((corner[0] * half, (corner[1] + 1) / 2 * height, corner[2] * half))
+                normals.append([sign if i == axis else 0 for i in range(3)])
+            indices += [first, first + 1, first + 2, first, first + 2, first + 3]
+    parts = [struct.pack(f"<{3 * len(points)}f", *(c for p in points for c in p)), struct.pack(f"<{3 * len(normals)}f", *(c for n in normals for c in n)),
+             struct.pack(f"<{len(indices)}I", *indices)]
+    (assets / "models/fence_post.bin").write_bytes(b"".join(parts))
+    (assets / "models/fence_post.gltf").write_text(json.dumps({
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "fence_post", "mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0}]}],
+        "materials": [{"name": "FencePostWood", "pbrMetallicRoughness": {"metallicFactor": 0.0}}],
+        "buffers": [{"uri": "fence_post.bin", "byteLength": sum(map(len, parts))}],
+        "bufferViews": [{"buffer": 0, "byteOffset": sum(map(len, parts[:i])), "byteLength": len(p)} for i, p in enumerate(parts)],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": len(points), "type": "VEC3", "min": [-half, 0, -half], "max": [half, height, half]},
+                      {"bufferView": 1, "componentType": 5126, "count": len(normals), "type": "VEC3"},
+                      {"bufferView": 2, "componentType": 5125, "count": len(indices), "type": "SCALAR"}]}))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    side = 64  # (brown, in bands)
+    rows = b"".join(b"\0" + bytes((150 + y % 8 * 6, 100 + y % 8 * 4, 70)) * side for y in range(side))
+    (assets / "textures/mud_wall.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)) +
+                                                   chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    for name in ("footstep_dirt_0", "footstep_dirt_1"):  # (silence)
+        with wave.open(str(assets / f"audio/{name}.wav"), "wb") as w:
+            w.setparams((1, 2, 22050, 0, "NONE", ""))
+            w.writeframes(bytes(2 * 4800))
+
+
 def panels_project(env, name):
+    """A project with something of each kind in its assets."""
     folder = env.new_project(name)
-    for f in ("models/fence_post.gltf", "models/fence_post.bin", "textures/mud_wall.png", "audio/footstep_dirt_0.wav", "audio/footstep_dirt_1.wav"):
-        (folder / "assets" / f).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(ROOT / "sandbox/assets" / f, folder / "assets" / f)
+    write_assets(folder / "assets")
+    with wave.open(str(folder / "assets/audio/long.wav"), "wb") as w:  # (a minute of silence)
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes(bytes(16000 * 60))
     world = folder / "assets/worlds/isle"
     (world / "layout").mkdir(parents=True)
     (world / "world.json").write_text(json.dumps({
@@ -225,7 +273,7 @@ def check_panels(env):
 
 
 def check_agents(env):
-    """AI agents reach everything: each command, panel, control, type and field of the editor (docs/30-ai-agents.md)."""
+    """AI agents reach everything: each command, panel, control, type and field of the editor (docs/33-ai-agents.md)."""
     code, text = env.run("agents", panels_project(env, "agents"), VEDITOR_AUTOTEST="agents")
     expect("agents reach everything there is", code == 0, "\n".join(l for l in text.splitlines() if "can't reach" in l) or text[-1500:])
 
@@ -416,8 +464,25 @@ def check_mcp_allowed(env):
         expect("discarded, it ends", ends(folder))
 
 
-CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub, "panels": check_panels, "agents": check_agents, "mcp": check_mcp, "mcp_allowed": check_mcp_allowed}
-NEEDS_CODE = {"code": check_code, "faults": check_faults, "play": check_play, "savanna": check_savanna, "package": check_package}  # (an MSVC build: ve.dll)
+def check_effects(env):
+    """Effects in the editor: open, place, play. Then the effect editor: make one, edit it, undo, save; a project's own layers and modules."""
+    folder = with_code(env, "effects", "EffectKinds.cpp")
+    shutil.copy(ROOT / "veditor/testdata/project_lift.comp", folder / "shaders/project_lift.comp")
+    code, text = env.run("effects", folder, VEDITOR_AUTOTEST="effects")
+    expect("effects are opened, placed and played", code == 0, text[-1500:])
+    before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file() and ".ve" not in p.parts}
+    own = {"VEDITOR_TEST_CODE": "1"} if env.exe.with_name("ve.dll").exists() else {}  # (the run above built the project's code)
+    code, text = env.run("effect-editor", folder, program="vfxeditor", VEDITOR_AUTOTEST="effects", **own)
+    expect("effects are made and edited", code == 0, text[-1500:])
+    expect("with their shaders", "can't be used" not in text, text[-1500:])
+    after = {p for p in folder.rglob("*") if p.is_file() and ".ve" not in p.parts}
+    written = {p.relative_to(folder).as_posix() for p in after if before.get(p) != p.read_bytes()}
+    expect("the effect editor writes effects and nothing else", written == {"assets/effects/spark.effect", "assets/effects/other.effect"}, str(written))
+
+
+CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub, "panels": check_panels, "effects": check_effects,
+          "agents": check_agents, "mcp": check_mcp, "mcp_allowed": check_mcp_allowed}
+NEEDS_CODE = {"code": check_code, "faults": check_faults, "play": check_play, "project": check_project, "package": check_package}  # (an MSVC build: ve.dll)
 CHECKS |= NEEDS_CODE
 
 

@@ -23,6 +23,58 @@ std::vector<FieldChoice> detail::namesOf(const std::vector<const GameObject*>& o
     return out;
 }
 
+Json detail::toJson(const Curve& curve)
+{
+    if (curve.keys().size() == 1) return curve.keys().front().value;
+    Json a = Json::array();
+    for (const Curve::Key& k : curve.keys()) a.push_back({k.t, k.value});
+    return a;
+}
+
+Json detail::toJson(const Gradient& gradient)
+{
+    Json a = Json::array();
+    for (const Gradient::Key& k : gradient.keys()) a.push_back({k.t, k.color.r, k.color.g, k.color.b, k.color.a});
+    return a;
+}
+
+namespace {
+/// Reads `count` numbers; false if they aren't that.
+bool numbers(const Json& j, size_t count, float* out)
+{
+    if (!j.is_array() || j.size() < count) return false;
+    for (size_t i = 0; i < count; ++i) {
+        if (!j[i].is_number()) return false;
+        out[i] = j[i].get<float>();
+    }
+    return true;
+}
+} // namespace
+
+void detail::fromJson(const Json& j, Curve& curve)
+{
+    if (j.is_number()) curve = Curve(j.get<float>());
+    if (!j.is_array()) return;
+    std::vector<Curve::Key> keys;
+    for (const Json& k : j)
+        if (float v[2]; numbers(k, 2, v)) keys.push_back({v[0], v[1]});
+    if (!keys.empty()) curve = Curve(std::move(keys));
+}
+
+void detail::fromJson(const Json& j, Gradient& gradient)
+{
+    float v[5];
+    if (numbers(j, 3, v)) { // (one colour, perhaps without an opacity)
+        gradient = Gradient(glm::vec4(v[0], v[1], v[2], j.size() > 3 && j[3].is_number() ? j[3].get<float>() : 1.0f));
+        return;
+    }
+    if (!j.is_array()) return;
+    std::vector<Gradient::Key> keys;
+    for (const Json& k : j)
+        if (numbers(k, 5, v)) keys.push_back({v[0], {v[1], v[2], v[3], v[4]}});
+    if (!keys.empty()) gradient = Gradient(std::move(keys));
+}
+
 Scene& detail::openScene() { return Engine::get().scene(); }
 
 std::vector<FieldChoice> childChoices(const GameObject& root)
@@ -72,6 +124,7 @@ int TypeRegistry::beginModule() { return m_module = ++m_modules; }
 
 void TypeRegistry::removeModule(int module)
 {
+    ++m_version;
     for (auto& e : m_entries)
         if (e->info.module == module) m_removed.push_back(std::move(e));
     std::erase(m_entries, nullptr);
@@ -94,6 +147,39 @@ std::vector<const TypeInfo*> TypeRegistry::all(bool components)
         return a->category != b->category ? a->category < b->category : a->name < b->name;
     });
     return out;
+}
+
+std::vector<const TypeInfo*> TypeRegistry::assetTypes()
+{
+    std::vector<const TypeInfo*> out;
+    for (auto& e : m_entries)
+        if (m_byName[e->info.name] == e.get() && !resolve(*e)->asset.extension.empty()) out.push_back(&e->info);
+    std::sort(out.begin(), out.end(), [](const TypeInfo* a, const TypeInfo* b) {
+        return a->category != b->category ? a->category < b->category : a->asset.title < b->asset.title;
+    });
+    return out;
+}
+
+std::vector<const TypeInfo*> TypeRegistry::kindsOf(std::type_index base)
+{
+    std::vector<const TypeInfo*> out;
+    for (auto& e : m_entries)
+        if (m_byName[e->info.name] == e.get() && resolve(*e)->base == base) out.push_back(&e->info);
+    std::sort(out.begin(), out.end(), [](const TypeInfo* a, const TypeInfo* b) {
+        return a->category != b->category ? a->category < b->category : a->name < b->name;
+    });
+    return out;
+}
+
+const TypeInfo* TypeRegistry::ofAsset(const std::string& path)
+{
+    const size_t dot = path.find_last_of("./\\");
+    if (dot == std::string::npos || path[dot] != '.') return nullptr;
+    const std::string extension = path.substr(dot);
+    // (From the newest: a game's type wins over one of the engine's with the same extension.)
+    for (auto it = m_entries.rbegin(); it != m_entries.rend(); ++it)
+        if (m_byName[(*it)->info.name] == it->get() && resolve(**it)->asset.extension == extension) return &(*it)->info;
+    return nullptr;
 }
 
 // -----------------------------------------------------------------------------

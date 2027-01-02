@@ -8,8 +8,6 @@
   "windSway": 0.0,
   "windBranch": 0.0,
   "windFlutter": 0.0,
-  "impostor": false,
-  "meshLevels": 3,
   "seed": 4202,
   "clusterFrequency": 0.006,
   "spacing": 2.5,
@@ -20,11 +18,6 @@
   "sink": 0.03,
   "collision": "None",
   "avoid": "Kopjes:4",
-  "lodThresholds": [
-    0.06,
-    0.02,
-    0.002
-  ],
   "viewDistance": 120,
   "castShadows": false,
   "mesh": "models/savanna/rock_rock_small.gltf"

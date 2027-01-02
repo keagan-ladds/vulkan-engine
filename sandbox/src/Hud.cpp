@@ -150,8 +150,7 @@ void Hud::update(float dt)
     // whatever was playing (camp or explore).
     if (input().keyPressed(ve::Key::M)) {
         m_combat = !m_combat;
-        if (m_combat) audio().music().pushMood("Combat", 10, 1.0f);
-        else audio().music().popMood("Combat", 4.0f);
+        if (auto* music = ve::MusicPlayer::find(scene())) m_combat ? music->pushMood("Combat", 10, 1.0f) : music->popMood("Combat", 4.0f);
         notify(m_combat ? "Combat music (M to stop)" : "Combat over", 2.0f);
     }
 }
@@ -285,7 +284,11 @@ void Hud::start()
         cell.rounding = 4.0f;
         auto& icon = cell.add<ui::Image>("icon");
         icon.fill(8.0f);
-        icon.custom = [i](ui::Painter& p, const ui::Rect& r) {
+        icon.custom = [this, i, &cell](ui::Painter& p, const ui::Rect& r) {
+            const Player* who = player();
+            const bool held = who && who->heldSlot() == i; // (in hand: keys 1-8)
+            cell.borderColor = held ? gui::color::gold : ui::withAlpha(gui::color::goldDark, 0.5f);
+            cell.borderWidth = held ? 2.5f : 1.0f;
             const Inventory::Stack& s = gameState().inventory.slots[size_t(i)];
             const ItemType* t = s.item.empty() ? nullptr : itemType(s.item);
             if (!t) return;
@@ -335,7 +338,7 @@ void Hud::start()
     help.alignX = ui::Align::Center;
     help.bind = [this]() -> std::string {
         if (!m_showHelp) return {};
-        return "WASD move   Shift sprint   Space jump   E use   Q throw   V shoot   T torch   Tab inventory   B build   F fly   R weather   F5/F9 save/load   "
+        return "WASD move   Shift sprint   Space jump   E use   Q throw   1-8 hold   V shoot   T torch   G light fire   Tab inventory   B build   F fly   R weather   F5/F9 save/load   "
                "Esc menu   H hide";
     };
 }
