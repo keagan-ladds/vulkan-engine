@@ -320,6 +320,9 @@ glm::vec3 along(const std::vector<glm::vec3>& p, float t)
 void addAgentView(AgentServer& server, Shell& shell)
 {
     const auto playing = std::make_shared<Playing>();
+    // (Each has the camera, the next frame's pixels or the length of a frame for itself. Stopping the game never waits.)
+    for (const char* tool : {"screenshot", "video", "input"}) server.oneAtATime(tool);
+    server.oneAtATime("play", [](const AgentCall& call) { return call.arguments.value("action", Json()) == "step"; });
 
     server.handle("play", [&shell, playing](AgentCall& call) -> AgentAnswer {
         ve::Editor& ed = shell.editor();
@@ -465,7 +468,7 @@ void addAgentView(AgentServer& server, Shell& shell)
             // (The terrain, plants and levels of detail follow the camera for some frames; so does the exposure.)
             const int settled = own ? (plays ? 8 : 40) : 2;
             if (waits && (quiet < settled || frames < settled) && agentClock() - from < 120.0) return std::nullopt;
-            if (frames < settled) return std::nullopt;
+            if (frames < settled || (!plays && !interface && engine.renderer().photoCaptureActive())) return std::nullopt; // (the user takes one)
             pixels = std::make_shared<std::optional<ve::FramePixels>>();
             patience = {};
             const auto done = [pixels](ve::FramePixels p) { *pixels = std::move(p); };

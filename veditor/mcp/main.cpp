@@ -64,19 +64,6 @@ void setVariable(const char* name, const char* value)
 #endif
 }
 
-/// Whether a process is there (an id may have gone to another program: then the file only looks fresh).
-bool runs(int64_t process)
-{
-#ifdef _WIN32
-    HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, DWORD(process));
-    const bool there = handle && WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
-    if (handle) CloseHandle(handle);
-    return there;
-#else
-    return process > 0 && kill(pid_t(process), 0) == 0;
-#endif
-}
-
 // (string() would give the system's own code page.)
 std::string utf8(const fs::path& path)
 {
@@ -138,7 +125,7 @@ private:
             return false;
         }
         if (link->pipe.empty()) {
-            why = runs(link->process) ? kNotAllowed : kNotOpen; // (or the file is left of one that ended badly)
+            why = programRuns(link->process) ? kNotAllowed : kNotOpen; // (or the file is left of one that ended badly)
             return false;
         }
         m_pipe.close();

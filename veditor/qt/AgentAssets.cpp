@@ -149,6 +149,8 @@ void eachPart(const Json& in, F&& f)
     for (const Json& inner : in) eachPart(inner, f);
 }
 
+std::string unreadable(const std::string& path) { return path + " isn't valid JSON, so nothing was read or changed: problems says where. Repair the file itself"; }
+
 bool hasParts(const Json& file)
 {
     bool any = false;
@@ -201,12 +203,13 @@ void addAgentAssets(AgentServer& server, Shell& shell)
         return std::nullopt;
     });
 
+    server.oneAtATime("asset_read", [](const AgentCall& call) { return call.arguments.value("picture", Json()) == true; });
     server.handle("asset_read", [&shell](AgentCall& call) -> AgentAnswer {
         const std::string path = existing(shell, call);
         Json j{{"path", path}, {"type", ve::assetTypeName(ve::assetTypeOf(path))}};
         if (AssetDocument::kindOf(path) != AssetDocument::Kind::None) {
             const auto content = ve::DataAssets::get(path);
-            if (!content) throw AgentError(path + " can't be read");
+            if (ve::DataAssets::broken(path)) throw AgentError(unreadable(path));
             j["values"] = *content;
             j["unsaved"] = ve::DataAssets::dirty(path);
             AssetDocument document;
@@ -304,7 +307,7 @@ void addAgentAssets(AgentServer& server, Shell& shell)
             return AgentResult{{{"reverted", path}, {"values", *ve::DataAssets::get(path)}}};
         }
         const auto before = ve::DataAssets::get(path);
-        if (!before) throw AgentError(path + " can't be read");
+        if (ve::DataAssets::broken(path)) throw AgentError(unreadable(path)); // (what is in it would be lost)
         const Json old = *before, next = changed(old, call);
         Json warnings = Json::array();
         const auto check = [&] { // Its editor has to be able to open it.

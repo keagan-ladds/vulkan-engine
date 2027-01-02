@@ -52,7 +52,7 @@ class ReadFrame : public Test {
     int m_step = 0, m_waited = 0, m_reads = 0;
     float m_time = 0.0f, m_before = 0.0f;
     bool m_hdr = false; // the setting before
-    uint64_t m_from = 0;
+    int m_from = 0;
 
     void setup(Context& ctx) override
     {

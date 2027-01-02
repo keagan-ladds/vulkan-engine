@@ -2,6 +2,7 @@
 
 #include "Settings.hpp"
 
+#include <ve/assets/DataAsset.hpp>
 #include <ve/audio/Audio.hpp>
 #include <ve/core/Engine.hpp>
 #include <ve/core/Log.hpp>
@@ -103,7 +104,7 @@ void Session::close()
 void Session::closeUnsaved()
 {
     m_game.stop();
-    if (m_editor.unsavedChanges()) writeRecovery();
+    if (unsaved()) writeRecovery();
     std::error_code ec;
     fs::remove(loadingMark(), ec);
 }
@@ -181,8 +182,8 @@ void Session::update()
         m_editor.showStatus(m_package.status(), 10.0f);
         if (!m_package.ok()) m_codeNotice = true;
     }
-    if (m_editor.unsavedChanges() && std::chrono::steady_clock::now() >= m_nextRecovery) writeRecovery();
-    if (!m_editor.unsavedChanges() && !canRecover() && m_nextRecovery.time_since_epoch().count() != 0) {
+    if (unsaved() && std::chrono::steady_clock::now() >= m_nextRecovery) writeRecovery();
+    if (!unsaved() && !canRecover() && m_nextRecovery.time_since_epoch().count() != 0) {
         std::error_code ec;
         fs::remove(recoveryFile(), ec); // (saved)
         m_nextRecovery = {};
@@ -193,7 +194,7 @@ void Session::loadCode()
 {
     if (!m_wanted.empty()) return;
     m_wanted = m_build.module();
-    if (m_editor.unsavedChanges()) writeRecovery();
+    if (unsaved()) writeRecovery();
     writeFile(loadingMark(), Json{{"module", m_wanted.string()}}.dump());
     m_engine.betweenFrames([this] {
         const fs::path module = std::exchange(m_wanted, {});
@@ -209,11 +210,18 @@ void Session::loadCode()
     });
 }
 
+bool Session::unsaved() const
+{
+    return m_editor.unsavedChanges() || !ve::Editor::unsavedAssets().empty();
+}
+
 void Session::writeRecovery()
 {
     m_nextRecovery = std::chrono::steady_clock::now() + std::chrono::seconds(60);
     if (canRecover()) return; // (not over one that waits for an answer)
-    writeFile(recoveryFile(), Json{{"path", m_editor.scenePath()}, {"scene", m_editor.editedScene()}}.dump());
+    Json left{{"path", m_editor.scenePath()}, {"scene", m_editor.editedScene()}};
+    for (const std::string& path : ve::Editor::unsavedAssets()) left["assets"][path] = *ve::DataAssets::get(path);
+    writeFile(recoveryFile(), left.dump());
 }
 
 void Session::recover(bool open)
@@ -222,7 +230,11 @@ void Session::recover(bool open)
     const Json left = std::exchange(m_recovery, Json());
     std::error_code ec;
     fs::remove(recoveryFile(), ec);
-    if (open) m_engine.betweenFrames([this, left] { m_editor.replaceScene(left["scene"], left.value("path", std::string())); });
+    if (!open) return;
+    m_engine.betweenFrames([this, left] { m_editor.replaceScene(left["scene"], left.value("path", std::string())); });
+    if (!left.contains("assets") || !left["assets"].is_object()) return;
+    for (const auto& [path, content] : left["assets"].items())
+        if (ve::DataAssets::exists(path)) ve::DataAssets::set(path, content); // (unsaved, as they were)
 }
 
 bool Session::newComponent(const std::string& name)

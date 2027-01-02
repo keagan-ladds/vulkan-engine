@@ -113,6 +113,7 @@ private:
     void showCodeState(); ///< Says so when what is played isn't the newest code.
     void loadCode();
     void openStartScene();
+    bool unsaved() const; ///< The scene or a data file has changes that aren't written.
     void writeRecovery();
     void writeEditorFiles();
     std::filesystem::path recoveryFile() const { return m_project.generated() / "recovery" / "scene.json"; }

@@ -118,8 +118,10 @@ AgentServer::AgentServer(Shell& shell) : QObject(&shell), m_shell(shell), m_watc
 AgentServer::~AgentServer()
 {
     close();
+    // (Not the file of another editor that opened the same project later.)
+    const auto& folder = m_shell.session().project().folder;
     std::error_code ec;
-    std::filesystem::remove(agentLinkFile(m_shell.session().project().folder), ec);
+    if (const auto link = readAgentLink(folder); link && link->process == qint64(QApplication::applicationPid())) std::filesystem::remove(agentLinkFile(folder), ec);
 }
 
 void AgentServer::handle(const std::string& tool, Handler handler, bool whileDialog) { m_handlers[tool] = {std::move(handler), whileDialog}; }
@@ -138,6 +140,9 @@ void AgentServer::look()
 {
     const bool allowed = agentsAllowed();
     if (std::exchange(m_looked, true) && allowed == (m_server != nullptr)) {
+        // Another editor that had the same project open has closed: agents find this one again.
+        const auto& folder = m_shell.session().project().folder;
+        if (const auto link = readAgentLink(folder); !link || (link->process != m_link.process && !programRuns(link->process))) writeAgentLink(folder, m_link);
         if (!m_owned || connected() || agentClock() - m_alone < kAloneSeconds) return;
         ve::log::info("The agent that started this editor is gone: ending");
         leave();
@@ -145,7 +150,9 @@ void AgentServer::look()
     }
     allowed ? open() : close();
     // (Without agents the file still says that an editor is open, so that they can say what to do.)
-    if (!allowed) writeAgentLink(m_shell.session().project().folder, {.process = qint64(QApplication::applicationPid()), .headless = ve::env::flag("VE_HEADLESS")});
+    if (allowed) return;
+    m_link = {.process = qint64(QApplication::applicationPid()), .headless = ve::env::flag("VE_HEADLESS")};
+    writeAgentLink(m_shell.session().project().folder, m_link);
 }
 
 void AgentServer::open()
@@ -156,8 +163,8 @@ void AgentServer::open()
     m_server = new QLocalServer(this);
     m_server->setSocketOptions(QLocalServer::UserAccessOption); // (nobody but this user)
     QObject::connect(m_server, &QLocalServer::newConnection, this, [this] { connect(); });
-    const AgentLink link{name, m_token, qint64(QApplication::applicationPid()), ve::env::flag("VE_HEADLESS")};
-    if (m_server->listen(QString::fromStdString(name)) && writeAgentLink(m_shell.session().project().folder, link)) {
+    m_link = {name, m_token, qint64(QApplication::applicationPid()), ve::env::flag("VE_HEADLESS")};
+    if (m_server->listen(QString::fromStdString(name)) && writeAgentLink(m_shell.session().project().folder, m_link)) {
         ve::log::info("AI agents can work this editor (MCP); veditor --mcp off ends that");
         return;
     }
@@ -276,8 +283,13 @@ void AgentServer::begin(const std::shared_ptr<Call>& call)
             return finish(call, {{{"error", "A dialog waits for an answer first: use the dialog tool"}, {"dialog", std::move(dialog)}}, {}, true});
     // (Arguments nobody reads are mistakes that would go unnoticed.)
     if (const Json* tool = agentTool(call->tool))
-        for (const auto& [name, value] : call->arguments.items())
-            if (!(*tool)["inputSchema"]["properties"].contains(name)) return finish(call, {"There is no argument \"" + name + "\". " + (*tool)["inputSchema"]["properties"].dump(), {}, true});
+        for (const auto& [name, value] : call->arguments.items()) {
+            const Json& known = (*tool)["inputSchema"]["properties"];
+            if (!known.contains(name)) return finish(call, {"There is no argument \"" + name + "\". " + known.dump(), {}, true});
+            const Json& choices = known[name].value("enum", Json::array());
+            if (!value.is_null() && !choices.empty() && std::find(choices.begin(), choices.end(), value) == choices.end())
+                return finish(call, {name + " can't be " + value.dump().substr(0, 200) + ", but one of " + choices.dump(), {}, true});
+        }
     call->dialogBefore = modalWidget();
     m_running.push_back(call);
     AgentAnswer answer;
@@ -319,6 +331,12 @@ void AgentServer::step(bool dialog)
     }
 }
 
+bool AgentServer::takesTurns(const Call& call) const
+{
+    const auto it = m_takeTurns.find(call.tool);
+    return it != m_takeTurns.end() && (!it->second || it->second(call));
+}
+
 void AgentServer::watch()
 {
     QWidget* modal = modalWidget();
@@ -330,9 +348,11 @@ void AgentServer::watch()
     if (modal) step(true); // (frames' updates wait for the dialog)
     if (m_waiting.empty() || (!m_running.empty() && !modal)) return;
     QMetaObject::invokeMethod(this, [this] {
-        if (m_waiting.empty()) return;
-        const auto call = m_waiting.front();
-        m_waiting.erase(m_waiting.begin());
+        const bool taken = std::any_of(m_steps.begin(), m_steps.end(), [this](const auto& c) { return takesTurns(*c); });
+        const auto next = std::find_if(m_waiting.begin(), m_waiting.end(), [&](const auto& c) { return !taken || !takesTurns(*c); });
+        if (next == m_waiting.end()) return;
+        const auto call = *next;
+        m_waiting.erase(next);
         begin(call);
     }, Qt::QueuedConnection);
 }

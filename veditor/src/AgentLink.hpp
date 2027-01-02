@@ -33,6 +33,8 @@ bool writeAgentLink(const std::filesystem::path& project, const AgentLink& link)
 std::optional<AgentLink> readAgentLink(const std::filesystem::path& project);
 /// Random letters and digits that can't be guessed.
 /// @param bytes how much randomness; two characters each
+/// Whether a program with this process id is running (the id may have gone to another one since).
+bool programRuns(int64_t process);
 std::string randomToken(size_t bytes);
 /// Where the system has a pipe with this name: "\\.\pipe\name", or a socket in the temporary folder.
 std::string agentPipePath(const std::string& name);

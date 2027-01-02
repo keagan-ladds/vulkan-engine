@@ -6,8 +6,14 @@
 #include <fstream>
 #include <random>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <cstdlib>
+#include <signal.h>
 #endif
 
 namespace veditor {
@@ -51,6 +57,18 @@ std::optional<AgentLink> readAgentLink(const fs::path& project)
     if (link.pipe.size() > 100 || !std::all_of(link.pipe.begin(), link.pipe.end(), plain)) return std::nullopt;
     if (!link.pipe.empty() && link.pipe.rfind("veditor-", 0) != 0) return std::nullopt;
     return link;
+}
+
+bool programRuns(int64_t process)
+{
+#ifdef _WIN32
+    HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, DWORD(process));
+    const bool there = handle && WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+    if (handle) CloseHandle(handle);
+    return there;
+#else
+    return process > 0 && kill(pid_t(process), 0) == 0;
+#endif
 }
 
 std::string randomToken(size_t bytes)

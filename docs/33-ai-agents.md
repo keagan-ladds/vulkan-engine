@@ -47,8 +47,8 @@ agent in without this: whoever can start programs as you needs no permission fro
 Then ask for something: *"Open my game, put three torches around the well, and show me how it looks at night."*
 
 **Without a window:** `editor_start` with `headless: true`. It draws, plays and records as usual, but nothing
-comes up on the screen, and it ends 30 seconds after the last agent has gone (unsaved work is kept for
-the next start, as after a crash).
+comes up on the screen, and it ends 30 seconds after the last agent has gone (the unsaved scene and data files are kept for
+the next start, as after a crash; the World Builder's land is not: save it).
 
 ## 2. What it allows
 
@@ -59,10 +59,10 @@ game's code is built and loaded by the editor. Turn it on for agents you would l
 |---|---|
 | Who can connect | Only programs of your own user account, on this computer: a local pipe (a socket file on Linux), no network port. Web pages can't reach it |
 | How they prove it | A random token, new with every start of the editor, in the project's `.ve/mcp.json`. Without it the connection is closed |
-| Files | Tools read and write only inside the project's folder; links that lead out of it are refused. (The game's code, once it runs, can do what any program can) |
+| Files | Tools read and write only inside the project's folder; links that lead out of it are refused. (A scene's fields can name a folder elsewhere, as by hand, and the game's code, once it runs, can do what any program can) |
 | Your mouse and keyboard | Not touched. Input for the game goes to the game only |
 | Packaged games | Nothing of this is in them, nor in `veplayer` or `ve.dll` (checked by `package` in `tools/test_editor.py`) |
-| Two at once | You and several agents can work at the same time. There is one undo history: an agent's `undo` can take back your change, and yours an agent's |
+| Two at once | You and several agents can work at the same time. What needs the view or the game's time (pictures, videos, input) takes turns, and while an agent films from a place of its own your view shows it. There is one undo history: an agent's `undo` can take back your change, and yours an agent's |
 
 ## 3. The tools
 

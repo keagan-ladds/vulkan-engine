@@ -74,19 +74,24 @@ std::string editOf(const ve::FieldInfo& field)
 }
 
 /// The values a new one of this type has, by field. Made once for each type, and again when game code is loaded anew.
-const Json& standardsOf(const TypeInfo& type)
+/// @param guard the open scene: a mistake in a game's constructor doesn't end the editor there, nor here
+const Json& standardsOf(const TypeInfo& type, ve::Scene& guard)
 {
     static std::map<std::pair<std::string, int>, Json> known;
     const auto [at, added] = known.try_emplace({type.name, type.module}, Json::object());
     if (!added || !type.creatable || !type.codeOnly.empty() || !(type.isComponent ? bool(type.addTo) : bool(type.spawn))) return at->second;
     try {
         ve::Scene scratch; // (nothing in it ever starts)
-        const void* made = nullptr;
-        if (type.isComponent) made = Subject{&type, 0}.on(*[&] { auto* o = &scratch.spawn<GameObject>(); type.addTo(*o); return o; }());
-        else made = type.spawn(scratch);
-        if (made)
-            for (const ve::FieldInfo& f : type.fields)
-                if (!f.hidden && !f.readOnly) at->second[f.name] = f.get(made);
+        Json values = Json::object();
+        const bool good = guard.guardHook(nullptr, "constructor", [&] {
+            const void* made = nullptr;
+            if (type.isComponent) made = Subject{&type, 0}.on(*[&] { auto* o = &scratch.spawn<GameObject>(); type.addTo(*o); return o; }());
+            else made = type.spawn(scratch);
+            if (made)
+                for (const ve::FieldInfo& f : type.fields)
+                    if (!f.hidden && !f.readOnly) values[f.name] = f.get(made);
+        });
+        if (good) at->second = std::move(values);
     } catch (const std::exception&) {
         at->second = Json::object(); // (one that can't be made alone has no reset buttons)
     }
@@ -373,7 +378,7 @@ private:
             m_enabled.emplace_back(s, enabled);
         }
         addMenu(*section, s, s.nth >= 0 && std::all_of(all.begin(), all.end(), [&](GameObject* o) { return s.component(*o)->persistent; }));
-        const Json& standards = standardsOf(*s.type);
+        const Json& standards = standardsOf(*s.type, m_shell.engine().scene());
         for (const ve::FieldInfo& f : s.type->fields) {
             if (f.hidden) continue;
             if (!f.header.empty()) section->addGroup(QString::fromStdString(f.header), f.headerClosed);
@@ -501,7 +506,7 @@ private:
     /// The menu at the end of a component's heading.
     void addMenu(Section& section, const Subject& s, bool removable)
     {
-        const bool resets = !standardsOf(*s.type).empty();
+        const bool resets = !standardsOf(*s.type, m_shell.engine().scene()).empty();
         if (!resets && !removable) return;
         auto* more = new QToolButton;
         more->setObjectName("componentMenu");
@@ -515,7 +520,7 @@ private:
             QAction* remove = removable ? menu.addAction("Remove component") : nullptr;
             const QAction* chosen = menu.exec(more->mapToGlobal(QPoint(0, more->height())));
             const std::string name = titleOf(*s.type).toLower().toStdString();
-            if (chosen == reset) resetFields(s, standardsOf(*s.type), "Reset " + name);
+            if (chosen == reset) resetFields(s, standardsOf(*s.type, m_shell.engine().scene()), "Reset " + name);
             else if (chosen && chosen == remove)
                 change("Remove " + name, [&](GameObject& o) {
                     if (Component* c = s.component(o)) o.removeComponent(c);

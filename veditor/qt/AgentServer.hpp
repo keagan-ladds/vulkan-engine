@@ -18,6 +18,8 @@
 //   });
 // =============================================================================
 
+#include "AgentLink.hpp"
+
 #include <ve/scene/Reflection.hpp>
 
 #include <QByteArray>
@@ -100,6 +102,9 @@ public:
     /// Says what a tool does.
     /// @param whileDialog it can also be used while a dialog waits for an answer
     void handle(const std::string& tool, Handler handler, bool whileDialog = false);
+    /// Says that a tool's calls use what there is only one of (the view, the game's time): while one goes on, the next waits.
+    /// @param when which of its calls do (empty: all)
+    void oneAtATime(const std::string& tool, std::function<bool(const AgentCall&)> when = {}) { m_takeTurns[tool] = std::move(when); }
     /// Whether a tool has a handler.
     bool handles(const std::string& tool) const { return m_handlers.contains(tool); }
     /// Lets agents in, now or as soon as they are allowed, and out again when they no longer are.
@@ -114,6 +119,7 @@ public:
 private:
     struct Client;
     struct Call;
+    bool takesTurns(const Call& call) const; ///< oneAtATime() is meant for it
     void look();
     void open();
     void close();
@@ -128,9 +134,11 @@ private:
 
     Shell& m_shell;
     std::map<std::string, std::pair<Handler, bool>> m_handlers;
+    std::map<std::string, std::function<bool(const AgentCall&)>> m_takeTurns; ///< oneAtATime()
     QLocalServer* m_server = nullptr;
     QTimer* m_watch;
     std::string m_token;
+    AgentLink m_link; ///< what the project's file for agents says of this editor
     std::vector<std::shared_ptr<Client>> m_clients;
     std::vector<std::shared_ptr<Call>> m_waiting; ///< not begun: one begins at a time
     std::vector<std::shared_ptr<Call>> m_steps;   ///< answer later

@@ -108,7 +108,8 @@ Json makeTools()
              "Opens, saves or starts a scene without a dialog. With unsaved changes, open and new fail unless unsaved says what to do with them.",
              R"j({"action": {"type": "string", "enum": ["open", "save", "new"]},
                  "path": {"type": "string", "description": "\"scenes/main.json\"; for save: another file than the open one"},
-                 "unsaved": {"type": "string", "enum": ["save", "discard"]}})j", {"action"}));
+                 "unsaved": {"type": "string", "enum": ["save", "discard"]},
+                 "overwrite": {"type": "boolean", "description": "For save: also over another scene's file"}})j", {"action"}));
     add(tool("select", "Select", Does::Changes, "Selects objects in the editor (an empty list: nothing), the last one the active one, or an asset. Shows the user what you mean, and is what commands and the Tools panel work on.",
              R"j({"objects": {"type": "array", "items": {"type": "string"}}, "asset": {"type": "string"}, "frame": {"type": "boolean", "description": "Move the view until they are seen"}})j"));
     add(tool("scene_query", "Look things up in the world", Does::Reads,

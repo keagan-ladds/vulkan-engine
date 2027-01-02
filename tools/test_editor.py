@@ -352,6 +352,16 @@ def check_mcp(env):
         # --- Pictures and a video
         shot = c.call("screenshot", position=[8, 5, 12], target="Crate", width=640, save=True)
         expect("a picture from any place", shot["size"] == [640, 360] and is_jpeg(c.pictures[0]) and pathlib.Path(shot["file"]).is_relative_to(folder / ".ve/captures"), str(shot))
+        both = [c.begin("tools/call", {"name": "screenshot", "arguments": {"position": [x, 5, 12], "target": "Crate", "width": 320}}) for x in (8, -8)]
+        places = [json.loads(c.answer(b)["result"]["content"][0]["text"])["camera"]["position"][0] for b in both]
+        expect("pictures asked for at once take turns", places == [8, -8], str(places))
+        broken = folder / "assets/materials/broken.material"
+        broken.write_text('{"roughness": 0.5,,}')
+        expect("a broken file isn't written over", fails(c, "valid JSON", "asset_read", path="materials/broken.material") and fails(c, "valid JSON", "asset_write", path="materials/broken.material", values={"roughness": 1}) and ",," in broken.read_text())
+        expect("only the choices there are", fails(c, "one of", "scene_file", action="new", unsaved="Save"))
+        (folder / "assets/scenes/other.json").write_text('{"objects": []}')
+        expect("another scene isn't saved over unasked", fails(c, "overwrite", "scene_file", action="save", path="scenes/other.json"))
+        expect("nor is a hidden stream written", fails(c, "file's name", "scene_file", action="save", path="scenes/a.json:b.json"))
         c.call("screenshot", interface=True)
         expect("a picture of the view", is_jpeg(c.pictures[0]))
 
@@ -363,6 +373,12 @@ def check_mcp(env):
         data = pathlib.Path(video["file"]).read_bytes()
         expect("a video of the game", video["frames"] == 30 and len(c.pictures) == 3 and all(map(is_jpeg, c.pictures)), str(video))
         expect("... in a file that players read", data[:4] == b"RIFF" and data[8:12] == b"AVI " and struct.unpack("<I", data[4:8])[0] == len(data) - 8 and data.count(b"00dc") == 60)
+        both = [c.begin("tools/call", {"name": "play", "arguments": {"action": "step", "frames": 20}}), c.begin("tools/call", {"name": "video", "arguments": {"seconds": 0.5, "fps": 20}})]
+        expect("a step and a video at once take turns", all(not c.answer(b)["result"].get("isError") for b in both))
+        from_ = c.call("play", action="resume")["gameTime"]
+        time.sleep(1)
+        passed = c.call("play", action="resume")["gameTime"] - from_
+        expect("and time is real again", 0.5 < passed < 2.0, str(passed))
         expect("the game went on", height() < before - 0.5, f"{before} -> {height()}")
         c.call("input", steps=[{"keys": ["Space"], "seconds": 0.1}])
         expect("a key that isn't one", fails(c, "no key", "input", steps=[{"keys": ["Sapce"]}]))
@@ -444,6 +460,8 @@ def check_mcp_allowed(env):
             expect("the client is told how it is switched on", "--mcp on" in c.call("editor_status")["message"] and fails(c, "--mcp on", "scene_read") and fails(c, "--mcp on", "editor_start"))
             subprocess.run([str(env.exe), "--mcp", "on"], env=e, check=True, capture_output=True)
             expect("switched on while it runs", until(lambda j: j.get("pipe")) and c.call("wait", until="loaded")["open"])
+            link.unlink()  # (as another editor of the project does when it closes)
+            expect("agents find it again", until(lambda j: j.get("pipe")) and "message" not in c.call("scene_read"))
             pipe = json.loads(link.read_text())
             if os.name == "nt":
                 with open("\\\\.\\pipe\\" + pipe["pipe"], "r+b", buffering=0) as stranger:
@@ -462,13 +480,16 @@ def check_mcp_allowed(env):
         expect("what a killed editor leaves doesn't count", link.exists() and "editor_start" in c.call("editor_status")["message"])
         expect("an agent starts one of its own", c.call("editor_start", headless=True)["started"])
         c.call("scene_edit", operations=[{"op": "create", "name": "Unsaved"}])
+        c.call("asset_write", path="materials/kept.material", create=True)
+        c.call("asset_write", path="materials/kept.material", values={"roughness": 0.123}, save=False)
     expect("it ends when the agent has gone", ends(folder, 60))
     with Client(vemcp, folder, e) as c:
         asked = c.call("editor_start", headless=True).get("dialog", {})
         expect("what it hadn't saved is offered the next time", "Restore" in asked.get("buttons", []), str(asked))
         c.call("dialog", press="Restore")
         c.call("wait", until="loaded")
-        expect("and is there", c.call("scene_read", search="Unsaved")["found"] == 1)
+        kept = c.call("asset_read", path="materials/kept.material")
+        expect("and is there", c.call("scene_read", search="Unsaved")["found"] == 1 and kept["unsaved"] and abs(kept["values"]["roughness"] - 0.123) < 1e-6, str(kept))
         c.call("command_run", id="exit")
         c.call("dialog", press="Discard")
         expect("discarded, it ends", ends(folder))

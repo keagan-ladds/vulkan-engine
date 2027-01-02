@@ -176,6 +176,8 @@ std::string agentPathIn(const fs::path& folder, const std::string& given)
 {
     std::error_code ec;
     const fs::path path = QString::fromStdString(given).toStdWString();
+    // (Windows would write "a.json:b" into a hidden part of a.json.)
+    if (path.relative_path().wstring().find(L':') != std::wstring::npos) throw AgentError("\"" + given + "\" isn't a file's name");
     // (Links are followed as far as the path exists: one inside may lead out.)
     const fs::path root = fs::weakly_canonical(folder, ec);
     const fs::path full = fs::weakly_canonical(path.is_absolute() ? path : folder / path, ec);
@@ -761,6 +763,7 @@ private:
             const std::string path = root.getComponent<ve::PrefabInstance>()->prefab;
             if (what == "apply_prefab" && ve::prefab::isGenerated(path)) throw AgentError(path + " is made by a tool: changes to it can't be applied");
             if (what == "apply_prefab") {
+                agentPathIn(m_shell.session().project().assets(), path); // (a field can say anything)
                 m_ed.applyPrefab(root);
                 m_wrote = path;
             } else what == "revert_prefab" ? m_ed.revertPrefab(root) : m_ed.unpackPrefab(root);
@@ -1019,6 +1022,8 @@ void addAgentScene(AgentServer& server, Shell& shell)
         if (action == "save") {
             if (path.empty()) path = ed.scenePath();
             if (path.empty()) throw AgentError("The scene has no file yet: give a path, \"scenes/name.json\"");
+            std::error_code ec;
+            if (path != ed.scenePath() && fs::exists(assets / QString::fromStdString(path).toStdWString(), ec) && !call.get<bool>("overwrite", false)) throw AgentError("There is another scene in " + path + ": overwrite replaces it");
             if (!ed.saveScene(path)) throw AgentError("The scene couldn't be saved. " + ed.status());
             return AgentResult{{{"saved", ed.scenePath()}}};
         }
