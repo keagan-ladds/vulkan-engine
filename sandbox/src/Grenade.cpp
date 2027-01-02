@@ -3,6 +3,7 @@
 #include "Inventory.hpp"
 #include "Player.hpp"
 #include "Props.hpp"
+#include "ai/Npc.hpp"
 
 #include <ve/assets/AssetManager.hpp>
 #include <ve/audio/Audio.hpp>
@@ -157,6 +158,13 @@ void blast(ve::Scene& scene, const glm::vec3& at, float radius, float impulse)
         const float k = pushAt(player->transform().position() + glm::vec3(0.0f, 1.0f, 0.0f), way);
         if (k > 0.0f) player->push(way * (10.0f * k));
     }
+    scene.forEachActive<Npc>([&](Npc& npc) {
+        if (npc.dead() || npc.asleep() || npc.mounted()) return;
+        glm::vec3 way;
+        const float k = pushAt(npc.middle(), way);
+        if (k > 0.35f || (k > 0.0f && npc.down())) npc.knockDown(way * (12.0f * k), 1.5f + 2.5f * k);
+        else if (k > 0.05f) npc.stun(1.5f + 5.0f * k);
+    });
 }
 
 } // namespace savanna

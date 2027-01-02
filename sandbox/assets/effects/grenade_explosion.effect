@@ -66,7 +66,12 @@
     },
     {
       "fields": {
-        "clips": "audio/sfx/sfx-grenade-explosion.mp3"
+        "clips": "audio/sfx/sfx-grenade-explosion.mp3",
+        "distance": [
+          25.0,
+          250.0
+        ],
+        "volume": 1.5
       },
       "length": 1.0,
       "name": "Sound",

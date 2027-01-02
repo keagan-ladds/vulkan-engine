@@ -8642,6 +8642,60 @@
       ]
     },
     {
+      "id": "9e1ade0c0a5e0011",
+      "type": "GrenadePickup",
+      "name": "GrenadePickup",
+      "active": true,
+      "tag": "pickup",
+      "position": [
+        626.15,
+        7.66,
+        337.9
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [],
+      "fields": {
+        "count": 3
+      }
+    },
+    {
+      "id": "9e1ade0c0a5e0012",
+      "type": "GrenadePickup",
+      "name": "GrenadePickup",
+      "active": true,
+      "tag": "pickup",
+      "position": [
+        642.46,
+        7.66,
+        321.83
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "components": [],
+      "fields": {
+        "count": 3
+      }
+    },
+    {
       "id": "5ba4000000000020",
       "prefab": "prefabs/militia/jeep.prefab",
       "position": [

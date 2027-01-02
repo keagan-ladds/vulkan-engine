@@ -39,6 +39,7 @@ public:
 };
 
 /// Pushes loose things and the player away from a point, less the further off they are and hardly through walls.
+/// NPCs on foot are thrown down when near and stunned further off; nobody is hurt.
 /// @param at where (world)
 /// @param radius how far it reaches (m)
 /// @param impulse the push in the middle (N s); light things are never thrown faster than about 14 m/s

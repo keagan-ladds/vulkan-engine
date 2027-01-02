@@ -4,6 +4,7 @@
 #include "ai/Combat.hpp"
 #include "ai/Driving.hpp"
 #include "ai/Faction.hpp"
+#include "ai/Knockdown.hpp"
 #include "ai/Perception.hpp"
 #include "ai/Route.hpp"
 #include "ai/Squad.hpp"
@@ -27,6 +28,7 @@
 #include <ve/scene/Scene.hpp>
 #include <ve/scene/Spline.hpp>
 #include <ve/scene/Transform.hpp>
+#include <vfx/EffectPlayer.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -93,6 +95,13 @@ Npc::Npc() : GameObject("Npc"), m_brain(makeGoals())
     m_driver = &addComponent<DriverMover>();
     m_traveller = &addComponent<Traveller>();
     m_mover = m_traveller;
+    m_knockdown = &addComponent<Knockdown>();
+    m_knockdown->onUp = [this] { // on its feet: back into the world
+        if (m_dead || m_asleep) return;
+        addBody();
+        addAgent();
+        log("is on its feet again");
+    };
 }
 
 void Npc::addAgent()
@@ -355,7 +364,7 @@ glm::vec3 Npc::vehicleVelocity() const
 
 bool Npc::enterVehicle(ve::GameObject& vehicle, bool driver)
 {
-    if (m_dead || mounted()) return false;
+    if (m_dead || mounted() || down()) return false;
     DriveSeat* seat = vehicle.getComponent<DriveSeat>();
     if (!seat || !seat->vehicle()) return false;
     const int at = seat->board(id(), driver);
@@ -407,6 +416,83 @@ bool Npc::exitVehicle()
     return true;
 }
 
+bool Npc::down() const
+{
+    return !m_knockdown->up();
+}
+
+bool Npc::knockDown(const glm::vec3& velocity, float lies)
+{
+    ve::GameObject* body = m_body.get(scene());
+    if (m_dead || m_asleep || mounted() || !body) return false;
+    relax();
+    if (!m_knockdown->fall(*body, velocity, lies)) return false;
+    m_stun = 0.0f;
+    m_mover->stop();
+    m_brain.reset(*this);
+    if (m_agent) removeComponent(m_agent);
+    m_agent = nullptr;
+    if (auto* capsule = getComponent<ve::Rigidbody>()) removeComponent(capsule);
+    m_walking = false;
+    return true;
+}
+
+glm::vec3 Npc::middle() const
+{
+    return m_knockdown->middle();
+}
+
+void Npc::stun(float seconds)
+{
+    if (m_dead || m_asleep || mounted() || down() || seconds <= 0.0f) return;
+    if (!stunned()) {
+        m_stunTime = 0.0f;
+        m_mover->stop();
+        relax();
+        m_brain.reset(*this);
+        if (ve::GameObject* body = m_body.get(scene())) {
+            m_spine = findJoint(*body, "Spine");
+            m_head = findJoint(*body, "Head");
+        }
+        log("is stunned");
+    }
+    m_stun = std::max(m_stun, seconds);
+}
+
+// Out of the way of vehicles; run over by those it doesn't get out of the way of.
+void Npc::mindVehicles(float dt)
+{
+    constexpr float kSlowest = 1.5f;     // m/s: slower than this doesn't knock anybody over
+    constexpr float kBloody = 8.0f;      // m/s
+    constexpr float kSees = 1.5f;        // s ahead
+    constexpr float kReacts = 0.35f;     // s to react
+    static const bool dodges = ve::env::flag("SAVANNA_NPC_DODGE", true); // =0: they stand there (to try being hit)
+    const glm::vec3 feet = transform().position();
+    if (const auto hit = vehicleHit(scene(), feet, kSlowest)) {
+        const float speed = glm::length(hit->velocity);
+        // Off to the side it is on, or the vehicle would plough it along.
+        if (!knockDown(hit->velocity + hit->side * (1.0f + 0.3f * speed) + glm::vec3(0.0f, std::min(0.25f * speed, 3.5f), 0.0f))) return;
+        char b[64];
+        std::snprintf(b, sizeof b, "is run over at %.1f m/s", double(speed));
+        log(b);
+        if (speed >= kBloody)
+        { // (Ahead of the vehicle and faster the faster it goes, or it would drive through it.)
+            const glm::vec3 way = hit->velocity / speed;
+            vfx::play("effects/blood_splash.effect", hit->point + way * 0.5f + hit->side * 0.2f,
+                      {.direction = glm::normalize(way + hit->side * 0.5f + glm::vec3(0.0f, 0.45f, 0.0f)), .strength = std::clamp(speed / kBloody, 1.0f, 2.0f),
+                       .controls = {{"force", std::clamp(speed / 5.0f, 1.0f, 3.0f)}}});
+        }
+        return;
+    }
+    const auto coming = dodges && m_agent && !stunned() ? vehicleComing(scene(), feet, kSees) : std::nullopt;
+    if (!coming) {
+        m_alarm = 0.0f;
+        return;
+    }
+    if (m_alarm < kReacts && (m_alarm += dt) >= kReacts) log("jumps out of a vehicle's way");
+    if (m_alarm >= kReacts) m_feet->stepAside(coming->point, std::max(4.5f, m_feet->runSpeed), 0.5f);
+}
+
 void Npc::sit(bool seated)
 {
     ve::GameObject* body = m_body.get(scene());
@@ -432,6 +518,16 @@ void Npc::ride()
 
 void Npc::lateUpdate(float)
 {
+    if (stunned() && !mounted() && !down()) { // bent over, swaying
+        const float k = glm::smoothstep(0.0f, 0.25f, m_stunTime) * glm::smoothstep(0.0f, 0.6f, m_stun);
+        const auto bend = [&](const ve::ObjectRef<>& joint, float forward, float aside) {
+            if (ve::GameObject* j = joint.get(scene()))
+                j->transform().setLocalRotation(j->transform().localRotation() * glm::angleAxis(glm::radians(forward * k), glm::vec3(1, 0, 0)) *
+                                                glm::angleAxis(glm::radians(aside * k), glm::vec3(0, 0, 1)));
+        };
+        bend(m_spine, 38.0f + 5.0f * std::sin(m_stunTime * 2.1f), 9.0f * std::sin(m_stunTime * 3.3f));
+        bend(m_head, 18.0f, 12.0f * std::sin(m_stunTime * 2.7f));
+    }
     // Seated: thighs forward, shins down, over whatever the Animator posed this frame.
     if (!mounted()) return;
     for (int i = 0; i < 4; ++i)
@@ -485,6 +581,8 @@ void Npc::lookAround(float dt)
 void Npc::sleep()
 {
     if (m_dead || m_asleep) return;
+    m_knockdown->standNow();
+    m_stun = 0.0f;
     m_mover->stop();
     relax();
     m_brain.reset(*this);
@@ -532,7 +630,9 @@ void Npc::die()
     if (auto* p = getComponent<Perceivable>()) p->enabled = false; // nobody is afraid of the dead
     m_perception->enabled = false;
     if (m_weapon) m_weapon->enabled = false;
-    if (ve::GameObject* body = m_body.get(scene())) { // on its back where it stood
+    m_knockdown->stayDown = true;
+    if (m_knockdown->phase() == Knockdown::Phase::Rising) m_knockdown->standNow();
+    if (ve::GameObject* body = m_body.get(scene()); body && !down()) { // on its back where it stood (knocked over: as it lies)
         body->transform().setLocalRotation(glm::angleAxis(3.14159265f, glm::vec3(0, 1, 0)) *
                                            glm::angleAxis(-1.5707963f, glm::vec3(1, 0, 0)));
         body->transform().setLocalPosition({0.0f, 0.15f, 0.0f});
@@ -565,7 +665,14 @@ void Npc::update(float dt)
 {
     if (m_dead) return;
     m_suppression = std::max(0.0f, m_suppression - kSuppressDecay * dt);
-    m_brain.update(*this, dt);
+    if (!mounted() && m_knockdown->phase() != Knockdown::Phase::Down) mindVehicles(dt);
+    if (down()) return;
+    if (stunned()) {
+        m_stun -= dt;
+        m_stunTime += dt;
+    } else {
+        m_brain.update(*this, dt);
+    }
     if (m_brain.switches() != m_loggedSwitches) {
         m_loggedSwitches = m_brain.switches();
         const glm::vec3 p = transform().position();
