@@ -374,18 +374,27 @@ void registerArea()
 {
     ve::TypeRegistry::get().add<AreaEffect>("AreaEffect", [](ve::TypeBuilder<AreaEffect>& t) {
         using A = AreaEffect;
-        t.category("Effects");
-        t.field("effect", &A::effect).assets(".effect").tooltip("An effect that repeats; its particles are born all over the area.").header("What plays over it");
-        t.field("spacing", &A::spacing).range(0.25f, 20.0f).speed(0.02f).tooltip("Each so many metres have as many particles as the file says.");
-        t.field("most", &A::most).range(100.0f, 60000.0f).speed(50.0f).tooltip("Particles at most, all of it together.");
-        t.field("spots", &A::spots).range(0.0f, 16.0f).speed(0.05f).tooltip("Places at most for lights, volumes and sounds: the strongest near by.");
-        t.field("distance", &A::distance).range(10.0f, 2000.0f).speed(1.0f).tooltip("No particles further off than this (m).");
-        t.field("tint", &A::tint).color().tooltip("The colour the ground and grass take on, and how much of it.").header("How the ground looks");
-        t.field("glow", &A::glow).color().tooltip("Light the ground gives off.");
-        t.field("grass", &A::grass).range(0.0f, 2.0f).speed(0.005f).tooltip("How high grass stands: 1 = as ever, 0 = none.");
-        t.field("tryRadius", &A::tryRadius).range(0.0f, 100.0f).speed(0.05f).tooltip("Only here, in the editor: a circle to see it on (m). The game sets the real area.").header("Try it on");
-        t.field("tryGrow", &A::tryGrow).range(0.0f, 20.0f).speed(0.01f).tooltip("The circle grows by so much a second (m).");
-        t.field("tryBand", &A::tryBand).range(0.0f, 50.0f).speed(0.02f).tooltip("Only the circle's rim, this wide (m); 0 = all of it.");
+        t.category("Effects").about("Plays an effect over a stretch of ground that changes its shape: a fire front, gas, frost. The game sets the area.");
+        t.field("effect", &A::effect).assets(".effect")
+            .tooltip("A looping effect whose particles start all over the area. Empty changes only the look of the ground.");
+        t.field("spacing", &A::spacing).range(0.25f, 20.0f).speed(0.02f).unit("m")
+            .tooltip("Each square with sides this long gets as many particles as the effect file says. Smaller is denser.");
+        t.field("spots", &A::spots).range(0.0f, 16.0f).speed(0.05f).label("Light and sound spots")
+            .tooltip("Most places where the effect's lights, volumes and sounds play. The strongest places near the camera are used.");
+        t.field("most", &A::most).range(100.0f, 60000.0f).speed(50.0f).label("Particle limit").tooltip("Most particles over the whole area at once.");
+        t.field("distance", &A::distance).range(10.0f, 2000.0f).speed(1.0f).label("Draw distance").unit("m")
+            .tooltip("No particles are shown further from the camera than this.");
+        t.field("tint", &A::tint).color().label("Ground tint")
+            .tooltip("Color the ground and grass take on. Its opacity is how much of it, 0 is none.").header("Ground");
+        t.field("glow", &A::glow).color().label("Ground glow").tooltip("Light the ground gives off where the area is strongest. Black is none.");
+        t.field("grass", &A::grass).range(0.0f, 2.0f).speed(0.005f).label("Grass height")
+            .tooltip("Height of the grass where the area is strongest. 1 is unchanged, 0 is none.");
+        t.field("tryRadius", &A::tryRadius).range(0.0f, 100.0f).speed(0.05f).label("Radius").unit("m")
+            .tooltip("Shows the effect on a circle in the editor only. The game sets the real area. 0 turns it off.").header("Editor preview");
+        t.field("tryGrow", &A::tryGrow).range(0.0f, 20.0f).speed(0.01f).label("Growth speed").unit("m/s")
+            .tooltip("How fast the preview circle grows before it starts over. 0 keeps its size.");
+        t.field("tryBand", &A::tryBand).range(0.0f, 50.0f).speed(0.02f).label("Rim width").unit("m")
+            .tooltip("Fills only the rim of the preview circle, this wide. 0 fills all of it.");
     });
 }
 

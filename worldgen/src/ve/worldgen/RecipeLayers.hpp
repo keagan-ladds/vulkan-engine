@@ -39,14 +39,16 @@ struct LayerSetting {
     std::string key;          ///< Its name in the file.
     std::string label;        ///< Its name for people.
     Kind kind = Kind::Number; ///< What it holds.
-    std::string unit;         ///< "m", "degrees"; "" = none.
+    std::string unit;         ///< "m", "°"; "" = none.
     float min = 0.0f;         ///< The smallest number world.json may have.
     float max = 0.0f;         ///< The largest.
     int digits = 0;           ///< Shown after the point.
     LayerJson standard;       ///< What it is when the file doesn't say (Range that is `optional`: what it starts with).
-    std::string tip;          ///< What it does.
+    std::string tip;          ///< What it does, in a sentence.
     std::vector<std::string> choices; ///< Choice: the values.
+    std::vector<std::string> choiceNames; ///< Choice: what people see for each of `choices`.
     bool optional = false;    ///< Range: a condition that can be left out.
+    std::string condition;    ///< Range that is `optional`: the name of the tick box that adds it ("Limit by height").
     std::vector<std::string> needs;   ///< Only means something when one of these settings is there too; empty = always.
 };
 

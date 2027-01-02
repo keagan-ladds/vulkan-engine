@@ -310,7 +310,7 @@ class Map : public Test {
                 again();
                 break;
             }
-            ctx.check("land that water can't leave is pointed out", m_map->warning().find("water can't leave") != std::string::npos, m_map->warning());
+            ctx.check("land that water can't leave is pointed out", m_map->warning().find("Water can't leave") != std::string::npos, m_map->warning());
             land->undo();
             land->select({false, 1});
             break;

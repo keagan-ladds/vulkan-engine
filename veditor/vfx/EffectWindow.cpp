@@ -119,9 +119,13 @@ QWidget* EffectWindow::stageBar()
     m_light = new QComboBox;
     m_light->setObjectName("stageLight");
     m_light->addItems({"Day", "Evening", "Night"}); // (EffectStage::Light)
-    m_light->setToolTip("The light it is seen in, here only");
+    m_light->setToolTip("Lighting of the preview. It doesn't affect the game.");
     connect(m_light, &QComboBox::currentIndexChanged, this, [this](int i) { m_stage.setLight(EffectStage::Light(i)); });
+    auto* lightLabel = new QLabel("Light");
+    lightLabel->setObjectName("dim");
+    bar->addWidget(lightLabel);
     bar->addWidget(m_light);
+    bar->addSpacing(12);
     const auto button = [&](const char* name, const char* text, const char* tip, bool checkable) {
         auto* b = new QToolButton;
         b->setObjectName(name);
@@ -131,14 +135,14 @@ QWidget* EffectWindow::stageBar()
         bar->addWidget(b);
         return b;
     };
-    m_ground = button("stageGround", "Ground", "A ground at the effect's feet, with a line at each metre", true);
-    m_wall = button("stageWall", "Wall", "A wall behind it, for what flies or flows against one", true);
-    m_water = button("stageWater", "Water", "Water at its feet, for splashes; the ground is below it", true);
+    m_ground = button("stageGround", "Ground", "Shows a floor with a line every meter.", true);
+    m_wall = button("stageWall", "Wall", "Shows a wall behind the effect, to test collisions.", true);
+    m_water = button("stageWater", "Water", "Shows water under the effect, to test splashes.", true);
     connect(m_ground, &QToolButton::clicked, this, [this](bool on) { m_stage.setGround(on); });
     connect(m_wall, &QToolButton::clicked, this, [this](bool on) { m_stage.setWall(on); });
     connect(m_water, &QToolButton::clicked, this, [this](bool on) { m_stage.setWater(on); });
     bar->addStretch(1);
-    connect(button("stageView", "Reset view", "The camera back to where it starts  (F in the view)\nDrag: turn. Middle button: push. Wheel: closer.", false), &QToolButton::clicked, this, [this] { m_stage.resetView(); });
+    connect(button("stageView", "Reset view", "Resets the camera (F).\nDrag to orbit, drag with the middle button to pan, scroll to zoom.", false), &QToolButton::clicked, this, [this] { m_stage.resetView(); });
     return holder;
 }
 
@@ -161,7 +165,7 @@ void EffectWindow::addMenus()
     file->addSeparator();
     m_saveAction = add(file, "effect.save", "Save", QKeySequence::Save, [this] { save(); });
     m_needFile.push_back(add(file, "effect.copy", "Save a copy as...", QKeySequence("Ctrl+Shift+S"), [this] { makeAsked(true); }));
-    m_revertAction = add(file, "effect.revert", "Drop the changes since it was saved", {}, [this] { DataAssets::revert(m_session.document.path()); });
+    m_revertAction = add(file, "effect.revert", "Revert to saved", {}, [this] { DataAssets::revert(m_session.document.path()); });
     file->addSeparator();
     add(file, "effect.exit", "Exit", {}, [this] { close(); });
     QMenu* edit = menuBar()->addMenu("Edit");
@@ -176,7 +180,7 @@ void EffectWindow::addMenus()
 void EffectWindow::open(const std::string& path)
 {
     if (path == m_session.document.path()) return;
-    if (!path.ends_with(kExtension) || !DataAssets::exists(path)) return showStatus("There is no effect " + path);
+    if (!path.ends_with(kExtension) || !DataAssets::exists(path)) return showStatus("Effect not found: " + path);
     m_session.open(path);
     refresh();
 }
@@ -192,7 +196,7 @@ bool EffectWindow::create(const std::string& path, const Json& content)
             for (const ve::FieldInfo& f : type->fields) all[f.name] = f.get(made.get());
     }
     if (DataAssets::exists(path) || !DataAssets::create(path, all)) {
-        showStatus("Can't make " + path);
+        showStatus("Can't create " + path);
         return false;
     }
     m_scanned = -1e9; // (list it)
@@ -206,7 +210,7 @@ bool EffectWindow::save()
     if (path.empty()) return false;
     m_session.document.finish();
     const bool ok = DataAssets::save(path);
-    showStatus(ok ? "Saved " + path : "Can't write " + path);
+    showStatus(ok ? "Saved " + path : "Can't save " + path);
     return ok;
 }
 
@@ -239,7 +243,7 @@ bool EffectWindow::askUnsaved()
     if (answer != QMessageBox::Save) return false;
     for (const std::string& p : paths)
         if (!DataAssets::save(p)) {
-            showStatus("Can't write " + p);
+            showStatus("Can't save " + p);
             return false;
         }
     return true;
@@ -335,7 +339,7 @@ void EffectWindow::refresh()
     m_ground->setChecked(m_stage.ground());
     m_wall->setChecked(m_stage.wall());
     m_water->setChecked(m_stage.water());
-    if (now() > m_messageUntil) m_message->setText(m_codeMissing ? "This project's own code isn't built, so layers of its own don't play: open the project in the editor once." : "");
+    if (now() > m_messageUntil) m_message->setText(m_codeMissing ? "The project's code isn't built, so its custom layers don't play. Open the project in the main editor once to build it." : "");
 }
 
 bool EffectWindow::frame()

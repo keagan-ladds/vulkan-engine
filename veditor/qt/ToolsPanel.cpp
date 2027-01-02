@@ -52,9 +52,10 @@ T* selectedPart(Shell& shell)
 
 /// A value of a tool: it isn't the scene's, so there is nothing to undo.
 template <class T>
-FormValue toolValue(const char* label, const char* name, T& value, float min, float max, float speed, const char* tip = "")
+FormValue toolValue(const char* label, const char* name, T& value, float min, float max, float speed, const char* tip = "", const char* unit = "")
 {
     ve::FieldInfo field{.name = name, .kind = std::is_same_v<T, bool> ? FieldKind::Bool : FieldKind::Float, .min = min, .max = max, .speed = speed, .tooltip = tip};
+    field.unit = unit;
     return {.label = label, .field = std::move(field), .get = [&value] { return Json(value); }, .set = [&value](const Json& v) { value = v.get<T>(); }};
 }
 
@@ -167,32 +168,32 @@ bool needsMaps(const ve::Terrain& terrain, const ve::EditorTools::Spread& spread
 void addSpread(Shell& shell, const ve::Terrain& terrain, Form& form)
 {
     ve::Editor& ed = shell.editor();
-    form.addSection("Show where it grows");
+    form.addSection("Coverage preview");
     const auto all = spreads(terrain);
     std::vector<std::string> names;
     for (const auto& s : all) names.push_back(s.first);
-    form.addValue(choice("Show", "spread", std::move(names),
+    form.addValue(choice("Show coverage of", "spread", std::move(names),
                          [&ed, all] {
                              const auto at = std::find_if(all.begin(), all.end(), [&](const auto& s) { return s.second == ed.tools().spread; });
                              return at == all.end() ? 0 : int(at - all.begin());
                          },
                          [&ed, all](int i) { ed.tools().spread = all[size_t(std::clamp(i, 0, int(all.size()) - 1))].second; }));
     form.addText([&ed] { return ed.tools().spread ? QString::fromStdString(ed.spreadStatus()) : QString(); });
-    form.addText([&ed] { return ed.tools().spread ? QString("Yellow: fully. Blue: a little. Dark: not at all.") : QString(); });
+    form.addText([&ed] { return ed.tools().spread ? QString("Yellow is full coverage, blue is sparse, dark is none.") : QString(); });
     form.addText([&shell, &ed] {
         const auto* t = selectedAs<ve::Terrain>(shell);
-        return t && ed.tools().spread && !t->maps() && needsMaps(*t, *ed.tools().spread) ? QString("It has environment rules, which count once the terrain's maps are baked (below).") : QString();
+        return t && ed.tools().spread && !t->maps() && needsMaps(*t, *ed.tools().spread) ? QString("This plant has environment rules, which apply once the terrain maps are baked (see Terrain maps).") : QString();
     }, true);
 }
 
 /// Buttons that add a file to the terrain: one there is, or a new one.
 void addFileButtons(Shell& shell, Form& form, const char* what, const char* extension, void (*add)(Shell&, const std::string&))
 {
-    form.addButtons({{QString("Add a %1...").arg(what), "A file, which other scenes may use too",
+    form.addButtons({{QString("Add %1...").arg(what), "Adds an existing file, which several scenes can share.",
                       [&shell, what, extension, add] {
-                          if (const auto path = pickAsset(&shell, shell, QString("Add a %1").arg(what), extension)) add(shell, *path);
+                          if (const auto path = pickAsset(&shell, shell, QString("Add %1").arg(what), extension)) add(shell, *path);
                       }},
-                     {QString("New %1...").arg(what), "Makes a new file and adds it", [&shell, extension, add] {
+                     {QString("New %1...").arg(what), "Creates a new file and adds it to this terrain.", [&shell, extension, add] {
                           const std::string path = askNewAsset(shell, extension);
                           if (path.empty()) return;
                           add(shell, path);
@@ -208,37 +209,37 @@ void fillTerrain(Shell& shell, GameObject& object, Form& form)
     ve::EditorTools& tools = ed.tools();
     using Mode = ve::Terrain::Brush::Mode;
 
-    form.addSection("Shape and paint");
+    form.addSection("Sculpt and paint");
     std::vector<FormButton> modes;
     const auto mode = [&](const char* name, int m, const char* tip) { modes.push_back({name, tip, [&tools, m] {
         tools.terrain = m;
         if (m >= 0) tools.foliage = -1; // (one of them has the mouse)
     }, {}, [&tools, m] { return tools.terrain == m; }}); };
-    mode("Off", -1, "The mouse selects and moves objects");
-    mode("Raise", int(Mode::Raise), "Shift: lower instead");
-    mode("Lower", int(Mode::Lower), "Shift: raise instead");
-    mode("Smooth", int(Mode::Smooth), "Evens out bumps");
-    mode("Flatten", int(Mode::Flatten), "Towards one height");
-    mode("Paint", int(Mode::Paint), "A biome instead of the one there");
+    mode("Off", -1, "Selects and moves objects as usual.");
+    mode("Raise", int(Mode::Raise), "Raises the ground under the brush. Hold Shift to lower it.");
+    mode("Lower", int(Mode::Lower), "Lowers the ground under the brush. Hold Shift to raise it.");
+    mode("Smooth", int(Mode::Smooth), "Evens out bumps and steep steps.");
+    mode("Flatten", int(Mode::Flatten), "Levels the ground toward a set height.");
+    mode("Paint", int(Mode::Paint), "Paints a biome over the one that is there.");
     form.addButtons(std::move(modes), 3);
     if (tools.terrain >= 0) {
-        form.addValue(toolValue("Radius (m)", "brush.radius", tools.brush.radius, 1.0f, 200.0f, 0.2f));
-        form.addValue(toolValue("Strength", "brush.strength", tools.brush.strength, 0.01f, 1.0f, 0.005f));
-        if (tools.terrain == int(Mode::Flatten)) form.addValue(toolValue("Height (m)", "brush.height", tools.brush.height, 0.0f, 0.0f, 0.05f, "Ctrl+click in the view takes the height there"));
+        form.addValue(toolValue("Brush radius", "brush.radius", tools.brush.radius, 1.0f, 200.0f, 0.2f, "Distance from the middle of the brush to its edge.", "m"));
+        form.addValue(toolValue("Brush strength", "brush.strength", tools.brush.strength, 0.01f, 1.0f, 0.005f, "How fast the brush changes the ground."));
+        if (tools.terrain == int(Mode::Flatten)) form.addValue(toolValue("Target height", "brush.height", tools.brush.height, 0.0f, 0.0f, 0.05f, "Height the ground is leveled to. Ctrl+click in the view picks it from the terrain.", "m"));
         if (tools.terrain == int(Mode::Paint) && !terrain->biomes.empty()) {
             std::vector<std::string> names;
             for (const ve::TerrainBiome& b : terrain->biomes) names.push_back(b.name);
             tools.brush.biome = std::clamp(tools.brush.biome, 0, int(names.size()) - 1);
             form.addValue(choice("Biome", "brush.biome", std::move(names), [&tools] { return tools.brush.biome; }, [&tools](int b) { tools.brush.biome = b; }));
         }
-        form.addHint(tools.terrain == int(Mode::Flatten) ? "Drag in the view. Ctrl+click takes the height under the mouse." : "Drag in the view.");
+        form.addHint(tools.terrain == int(Mode::Flatten) ? "Drag in the view to level the ground. Ctrl+click picks the target height." : "Drag in the view to use the brush.");
     }
     const auto edited = [&shell] {
         const auto* t = selectedAs<ve::Terrain>(shell);
         return t ? t->editedTiles() : size_t(0);
     };
-    form.addText([edited] { return edited() ? QString("Changed by hand: %1 tiles").arg(edited()) : QString("Nothing changed by hand yet"); });
-    form.addButtons({{"Clear all edits", "Back to the generated ground (can be undone)",
+    form.addText([edited] { return edited() ? QString("%1 tiles edited by hand").arg(edited()) : QString("No hand edits yet"); });
+    form.addButtons({{"Clear hand edits", "Restores the generated ground. This can be undone.",
                       [&shell, &ed] {
                           if (auto* t = selectedAs<ve::Terrain>(shell)) ed.clearTerrainEdits(*t);
                       },
@@ -247,14 +248,14 @@ void fillTerrain(Shell& shell, GameObject& object, Form& form)
     addSpread(shell, *terrain, form);
 
     form.addSection("Biomes");
-    form.addHint("Files that scenes share. The first one fills whatever the others leave; later ones lie over earlier ones. Lay puts an area of one where you want it.");
+    form.addHint("Biomes higher in the list cover the ones below. The last one fills the rest.");
     const size_t count = terrain->biomes.size();
-    for (size_t i = 0; i < count; ++i) {
+    for (size_t i = count; i-- > 0;) { // (the terrain has the lowest one first)
         const ve::TerrainBiome& b = terrain->biomes[i];
         const glm::vec3 c = glm::clamp(b.color, 0.0f, 1.0f) * 255.0f;
         const QColor color(int(c.r), int(c.g), int(c.b));
         if (b.asset.empty()) {
-            form.addItem(color, "Plain ground", "until there is a biome", {});
+            form.addItem(color, "Plain ground", "Used until a biome is added.", {});
             continue;
         }
         const auto swap = [&shell, i](size_t with) {
@@ -263,11 +264,11 @@ void fillTerrain(Shell& shell, GameObject& object, Form& form)
             });
         };
         form.addItem(color, text(b.name), text(growsOf({&b.foliage, &b.grass})),
-                     {{"Lay", "Makes an area of it in front of the camera, over what the land has there: a TerrainMask, to move and resize", [&ed, name = b.name] { ed.createBiomeArea(name); }},
-                      {"Edit", "Opens " + text(b.asset) + ", which every scene shares", [&ed, path = b.asset] { ed.openAsset(path); }},
-                      {QString(QChar(0x2191)), "Earlier: under the others", [swap, i] { swap(i - 1); }, [i] { return i > 0; }},
-                      {QString(QChar(0x2193)), "Later: over the others", [swap, i] { swap(i + 1); }, [i, count] { return i + 1 < count; }},
-                      {QString(QChar(0x00d7)), "Takes it off this terrain", [&shell, i] {
+                     {{"Place area", "Adds an area of this biome in front of the camera, which you can move and resize.", [&ed, name = b.name] { ed.createBiomeArea(name); }},
+                      {"Edit", "Opens " + text(b.asset) + ". Changes affect every scene that uses it.", [&ed, path = b.asset] { ed.openAsset(path); }},
+                      {QString(QChar(0x2191)), "Moves it up, over the others.", [swap, i] { swap(i + 1); }, [i, count] { return i + 1 < count; }},
+                      {QString(QChar(0x2193)), "Moves it down, under the others.", [swap, i] { swap(i - 1); }, [i] { return i > 0; }},
+                      {QString(QChar(0x00d7)), "Removes it from this terrain. The file stays.", [&shell, i] {
                            changeTerrain(shell, "Remove biome", [i](ve::Terrain& t) {
                                if (i < t.biomes.size()) t.biomes.erase(t.biomes.begin() + std::ptrdiff_t(i));
                                if (t.biomes.empty()) t.biomes.push_back({});
@@ -277,13 +278,13 @@ void fillTerrain(Shell& shell, GameObject& object, Form& form)
     addFileButtons(shell, form, "biome", ".biome", addBiome);
 
     form.addSection("Sub-biomes");
-    form.addHint("What is different in some places of a biome: a clearing, an oasis, a river's bank. Lay one in front of the camera, name it in a river or a lake, or give it a coverage to lie by itself.");
+    form.addHint("Variations inside a biome, such as a clearing or a river bank. Place an area, name one in a river or lake, or give it a coverage to spread by itself.");
     for (size_t i = 0; i < terrain->subBiomes.size(); ++i) {
         const ve::TerrainSubBiome& s = terrain->subBiomes[i];
         form.addItem(QColor(0x70, 0xb8, 0xc0), text(s.name), text(changesOf(s)),
-                     {{"Lay", "Makes an area of it in front of the camera: a TerrainMask, to move and resize", [&ed, name = s.name] { ed.createSubBiomeArea(name); }},
-                      {"Edit", "Opens " + text(s.asset) + ", which every scene shares", [&ed, path = s.asset] { ed.openAsset(path); }},
-                      {QString(QChar(0x00d7)), "Takes it off this terrain", [&shell, i] {
+                     {{"Place area", "Adds an area of this sub-biome in front of the camera, which you can move and resize.", [&ed, name = s.name] { ed.createSubBiomeArea(name); }},
+                      {"Edit", "Opens " + text(s.asset) + ". Changes affect every scene that uses it.", [&ed, path = s.asset] { ed.openAsset(path); }},
+                      {QString(QChar(0x00d7)), "Removes it from this terrain. The file stays.", [&shell, i] {
                            changeTerrain(shell, "Remove sub-biome", [i](ve::Terrain& t) {
                                if (i < t.subBiomes.size()) t.subBiomes.erase(t.subBiomes.begin() + std::ptrdiff_t(i));
                            });
@@ -320,19 +321,19 @@ void fillFoliage(Shell& shell, GameObject& object, Form& form)
     const std::vector<std::string> names = foliage ? foliage->layerNames() : std::vector<std::string>();
     if (!names.empty() && std::find(names.begin(), names.end(), tools.foliageLayer) == names.end()) tools.foliageLayer = names.front();
 
-    form.addSection("Plants by hand");
+    form.addSection("Place plants");
     std::vector<FormButton> modes;
     const auto mode = [&](const char* name, int m, const char* tip) { modes.push_back({name, tip, [&tools, m] {
         tools.foliage = m;
         if (m >= 0) tools.terrain = -1;
     }, {}, [&tools, m] { return tools.foliage == m; }}); };
-    mode("Off", -1, "The mouse selects and moves objects");
-    mode("Place", 0, "Click: one. Drag: a row, as far apart as they usually stand");
-    mode("Erase", 1, "Takes out what is under the brush");
+    mode("Off", -1, "Selects and moves objects as usual.");
+    mode("Place", 0, "Click to place one plant, drag to place a row at natural spacing.");
+    mode("Erase", 1, "Removes plants under the brush.");
     form.addButtons(std::move(modes));
     if (tools.foliage >= 0) {
-        if (names.empty()) form.addText([] { return QString("Its biomes list no plants yet: open one with Edit."); }, true);
-        if (tools.foliage == 1) form.addValue(toolValue("Every plant", "foliage.all", tools.foliageAllLayers, 0.0f, 0.0f, 0.0f));
+        if (names.empty()) form.addText([] { return QString("This terrain's biomes have no plants yet. Open a biome with Edit to add some."); }, true);
+        if (tools.foliage == 1) form.addValue(toolValue("All plants", "foliage.all", tools.foliageAllLayers, 0.0f, 0.0f, 0.0f, "Erases every kind of plant. Off erases only the chosen one."));
         if (!names.empty() && (tools.foliage == 0 || !tools.foliageAllLayers))
             form.addValue(choice("Plant", "foliage.layer", names,
                                  [&tools, names] {
@@ -340,15 +341,15 @@ void fillFoliage(Shell& shell, GameObject& object, Form& form)
                                      return at == names.end() ? 0 : int(at - names.begin());
                                  },
                                  [&tools, names](int i) { tools.foliageLayer = names[size_t(i)]; }));
-        if (tools.foliage == 1) form.addValue(toolValue("Radius (m)", "foliage.radius", tools.foliageRadius, 0.5f, 100.0f, 0.1f));
-        form.addHint(tools.foliage == 0 ? "Click in the view for one, drag for a row." : "Drag in the view.");
+        if (tools.foliage == 1) form.addValue(toolValue("Brush radius", "foliage.radius", tools.foliageRadius, 0.5f, 100.0f, 0.1f, "Distance from the middle of the eraser to its edge.", "m"));
+        form.addHint(tools.foliage == 0 ? "Click in the view to place a plant, drag to place a row." : "Drag in the view to erase plants.");
     }
     const auto edits = [&shell] {
         const auto* e = selectedPart<ve::FoliageEdits>(shell);
         return e ? std::pair{e->added.size(), e->removed.size()} : std::pair{size_t(0), size_t(0)};
     };
-    form.addText([edits] { return QString("%1 placed, %2 taken out").arg(edits().first).arg(edits().second); });
-    form.addButtons({{"Clear all hand edits", "Only what grows by itself is left (can be undone)",
+    form.addText([edits] { return QString("%1 placed, %2 removed").arg(edits().first).arg(edits().second); });
+    form.addButtons({{"Clear placed plants", "Restores the plants that grow by themselves. This can be undone.",
                       [&shell, &ed] {
                           if (auto* t = selectedAs<ve::Terrain>(shell)) ed.clearFoliageEdits(*t);
                       },
@@ -393,21 +394,21 @@ void fillSpline(Shell& shell, GameObject& object, Form& form)
     };
 
     form.addSection("Curve");
-    form.addButtons({{"Edit points", "Click and drag them in the view  (Tab)", [&tools] { tools.splinePoints = !tools.splinePoints; }, {}, [&tools] { return tools.splinePoints; }}});
-    form.addValue(toolValue("Snap to the ground", "spline.snap", tools.splineSnap, 0.0f, 0.0f, 0.0f, "Points that are added or dragged land on it"));
+    form.addButtons({{"Edit points", "Shows the curve's points in the view, to select and move them (Tab).", [&tools] { tools.splinePoints = !tools.splinePoints; }, {}, [&tools] { return tools.splinePoints; }}});
+    form.addValue(toolValue("Snap to ground", "spline.snap", tools.splineSnap, 0.0f, 0.0f, 0.0f, "Points you add or drag stay on the terrain."));
     form.addText([&shell] {
         auto* s = selectedPart<ve::Spline>(shell);
         return s ? QString("%1 points, %2 m").arg(s->points().size()).arg(double(s->path()->length()), 0, 'f', 1) : QString();
     });
-    if (tools.splinePoints) form.addHint("Click: select, drag: move (Shift: up and down). Ctrl+click: add a point, on the curve one between. Alt+click: select more. Delete: remove.");
-    form.addButtons({{"Select all", "Every point", on([&ed](ve::Spline& s) { ed.selectAllSplinePoints(s); })},
-                     {"Reverse", "Its last point becomes the first", on([&ed](ve::Spline& s) { ed.reverseSpline(s); })},
-                     {"To ground", "Puts every point on the terrain", on([&ed](ve::Spline& s) { ed.dropSplineToGround(s); })}});
+    if (tools.splinePoints) form.addHint("Drag a point to move it, with Shift up and down. Ctrl+click adds a point, Alt+click selects several, Delete removes them.");
+    form.addButtons({{"Select all", "Selects every point.", on([&ed](ve::Spline& s) { ed.selectAllSplinePoints(s); })},
+                     {"Reverse", "Swaps the curve's start and end.", on([&ed](ve::Spline& s) { ed.reverseSpline(s); })},
+                     {"Drop to ground", "Moves every point onto the terrain.", on([&ed](ve::Spline& s) { ed.dropSplineToGround(s); })}});
 
     const std::vector<int> points = ed.selectedSplinePoints(*spline);
     if (!points.empty()) {
         form.addSection("Selected point");
-        form.addHint(points.size() == 1 ? QString("Point %1").arg(points[0]) : QString("Point %1 and %2 more: width and the values below change on all of them").arg(points[0]).arg(points.size() - 1));
+        form.addHint(points.size() == 1 ? QString("Point %1").arg(points[0]) : QString("Point %1 and %2 more. Width and the values below change on all of them.").arg(points[0]).arg(points.size() - 1));
         const auto value = [&](const std::string& label, const std::string& name, FieldKind kind, float max, float speed, const std::string& tip, int channel, auto get, auto set) {
             return FormValue{.label = text(label), .field = {.name = name, .kind = kind, .min = 0.0f, .max = max, .speed = speed, .tooltip = tip},
                              .get = [&shell, get] {
@@ -426,11 +427,14 @@ void fillSpline(Shell& shell, GameObject& object, Form& form)
                                  ed.setSelectedSplinePoints(*s, p, channel);
                              }};
         };
-        form.addValue(value("Position", "point.position", FieldKind::Vec3, 0.0f, 0.05f, "From the object (m)", ve::Editor::kSplinePosition,
+        FormValue position = value("Position", "point.position", FieldKind::Vec3, 0.0f, 0.05f, "Position relative to the object.", ve::Editor::kSplinePosition,
                             [](const ve::SplinePoint& p) { return Json{p.position.x, p.position.y, p.position.z}; },
-                            [](ve::SplinePoint& p, const Json& v) { p.position = {v[0].get<float>(), v[1].get<float>(), v[2].get<float>()}; }));
-        FormValue width = value("Width", "point.width", FieldKind::Float, 100.0f, 0.01f, river ? "Times the river's width" : "", ve::Editor::kSplineWidth, [](const ve::SplinePoint& p) { return Json(p.width); },
+                            [](ve::SplinePoint& p, const Json& v) { p.position = {v[0].get<float>(), v[1].get<float>(), v[2].get<float>()}; });
+        position.field.unit = "m";
+        form.addValue(std::move(position));
+        FormValue width = value("Width", "point.width", FieldKind::Float, 100.0f, 0.01f, river ? "Multiplies the river's width at this point." : "Width of the curve at this point.", ve::Editor::kSplineWidth, [](const ve::SplinePoint& p) { return Json(p.width); },
                                 [](ve::SplinePoint& p, const Json& v) { p.width = v.get<float>(); });
+        if (!river) width.field.unit = "m";
         if (river)
             width.note = [&shell] {
                 ve::Spline* s = nullptr;
@@ -455,7 +459,7 @@ void fillSpline(Shell& shell, GameObject& object, Form& form)
                 };
             form.addValue(std::move(v));
         }
-        form.addButtons({{"Remove point", "Delete, in the view", on([&ed](ve::Spline& s) { ed.removeSelectedSplinePoint(s); })}});
+        form.addButtons({{"Remove point", "Removes the selected points (Delete in the view).", on([&ed](ve::Spline& s) { ed.removeSelectedSplinePoint(s); })}});
     }
 
     if (!river) return;
@@ -467,16 +471,16 @@ void fillSpline(Shell& shell, GameObject& object, Form& form)
         };
         form.addText([join, mouth] {
             const ve::Editor::RiverJoin j = join();
-            const QString where = mouth ? "Flows into " : "Leaves ";
-            if (j.water.empty()) return where + "nothing. Drag its " + (mouth ? "last" : "first") + " point onto a river or into a lake to join them.";
-            return where + text(j.water) + (j.named ? "" : " (they touch)");
+            const QString where = mouth ? "Mouth: flows into " : "Source: flows out of ";
+            if (j.water.empty()) return where + "nothing. Drag its " + (mouth ? "last" : "first") + " point onto a river or lake to connect them.";
+            return where + text(j.water) + (j.named ? "" : " (touching, not connected)");
         });
         if (join().named)
-            form.addButtons({{mouth ? "Unjoin its mouth" : "Unjoin its source", "Its end no longer follows that water", [&shell, &ed, mouth] {
+            form.addButtons({{mouth ? "Disconnect mouth" : "Disconnect source", "This end of the river no longer follows that water.", [&shell, &ed, mouth] {
                                   if (auto* r = selectedAs<ve::River>(shell)) ed.unjoinRiver(*r, mouth);
                               }}});
     }
-    form.addButtons({{"Profile", "Its heights from the source to the mouth, with its locks", [&shell] { shell.showPanel("river"); }}});
+    form.addButtons({{"Show height profile", "Plots the river's height from source to mouth, where you can lock points.", [&shell] { shell.showPanel("river"); }}});
 }
 
 std::string splineState(Shell& shell, GameObject& object)
@@ -498,7 +502,7 @@ std::string splineState(Shell& shell, GameObject& object)
 
 void addMirrorBalls(ve::Editor& ed, Form& form)
 {
-    form.addValue({.label = "Show mirror balls", .field = {.name = "probes.show", .kind = FieldKind::Bool, .tooltip = "One at each capture point near the camera"},
+    form.addValue({.label = "Show mirror balls", .field = {.name = "probes.show", .kind = FieldKind::Bool, .tooltip = "Shows a mirror ball at each probe near the camera."},
                    .get = [&ed] { return Json(ed.reflectionProbesShown()); }, .set = [&ed](const Json& on) { ed.showReflectionProbes(on.get<bool>()); }});
 }
 
@@ -512,23 +516,23 @@ void fillProbe(Shell& shell, GameObject& object, Form& form)
                 return probe ? text((ed.*what)(*probe)) : QString();
             };
         };
-        form.addSection("Reflections");
+        form.addSection("Reflection probe");
         form.addText(about(&ve::Editor::probeProblem), true);
         form.addText(about(&ve::Editor::probeState));
-        form.addButtons({{"Capture again", "After a change it doesn't notice by itself:\nterrain, foliage, a texture, things that aren't static",
+        form.addButtons({{"Capture", "Updates this probe. Needed after changes to terrain, plants, textures or moving objects.",
                           [&shell] {
                               if (auto* probe = selectedPart<ve::ReflectionProbe>(shell)) probe->refresh();
                           }},
-                         {"Capture all", "Every probe of the scene, each when the camera comes near.\nvecook --world does all of them in one go.", [&ed] { ed.captureProbes(); }}});
+                         {"Capture all", "Updates every probe of the scene as the camera comes near it.", [&ed] { ed.captureProbes(); }}});
         addMirrorBalls(ed, form);
     }
     if (object.getComponent<ve::ReflectionProbeGrid>()) {
-        form.addSection("Probe grid");
-        form.addButtons({{"Place probes", "Instead of those it placed before.\nThey are ordinary objects under this one: move, fit or delete them.",
+        form.addSection("Reflection probe grid");
+        form.addButtons({{"Place probes", "Fills the area with probes, replacing those placed before. You can move, resize or delete each one.",
                           [&shell, &ed] {
                               if (auto* grid = selectedPart<ve::ReflectionProbeGrid>(shell)) ed.placeProbes(*grid);
                           }},
-                         {"Remove placed", "Only the ones it placed", [&shell, &ed] {
+                         {"Remove probes", "Removes the probes this grid placed.", [&shell, &ed] {
                               if (auto* grid = selectedPart<ve::ReflectionProbeGrid>(shell)) ed.removeProbes(*grid);
                           }}});
         addMirrorBalls(ed, form);
@@ -579,7 +583,7 @@ private:
                 part.fill(m_shell, *o, *m_form);
                 any |= part.state && !part.state(m_shell, *o).empty();
             }
-        if (!any) m_form->addHint("Tools for the selected object: a terrain, a river, lake, road or another curve, a reflection probe.");
+        if (!any) m_form->addHint("Select a terrain, river, lake, road, curve or reflection probe to see its tools here.");
         m_form->refresh();
     }
 

@@ -66,7 +66,7 @@ Session::Session(ve::GameProject project, ve::Engine& engine, ve::EditorHost hos
         }
         if (m_faults.size() < 200) m_faults.push_back({fault, object});
         m_codeNotice = true;
-        m_editor.showStatus("Game code: " + fault.summary(), 8.0f);
+        m_editor.showStatus("Error in the game's code: " + fault.summary(), 8.0f);
     };
     // Shaders are recompiled by the engine; their errors belong in the same list.
     m_shaderEvents = engine.renderer().compileEvents().subscribe([this](const ve::CompileEvent& e) {
@@ -103,19 +103,19 @@ void Session::openStartScene()
 {
     std::error_code ec;
     if (fs::exists(m_project.assets() / m_project.startScene, ec)) m_editor.openScene(m_project.startScene);
-    else m_editor.showStatus("The start scene " + m_project.startScene + " doesn't exist (File > Open)", 8.0f);
+    else m_editor.showStatus("The start scene " + m_project.startScene + " doesn't exist. Choose another with File > Open scene.", 8.0f);
 }
 
 void Session::showCodeState()
 {
-    if (m_build.state() == CodeBuild::State::Building) m_editor.showStatus("Playing the code as last built: a build is still running", 5.0f);
-    else if (m_build.state() == CodeBuild::State::Failed) m_editor.showStatus("Playing older code: the last build failed", 5.0f);
+    if (m_build.state() == CodeBuild::State::Building) m_editor.showStatus("Playing the code as last built. A new build is still running.", 5.0f);
+    else if (m_build.state() == CodeBuild::State::Failed) m_editor.showStatus("Playing older code because the last build failed.", 5.0f);
 }
 
 void Session::playStandalone()
 {
     // (The code in use, or the newest when loading it here was held back.)
-    if (!m_game.start(m_project, m_editor.editedScene(), m_build.module())) m_editor.showStatus("Can't play: " + m_game.result(), 8.0f);
+    if (!m_game.start(m_project, m_editor.editedScene(), m_build.module())) m_editor.showStatus(ve::failureText("start the game", m_game.result()), 8.0f);
     else showCodeState();
 }
 
@@ -192,10 +192,10 @@ void Session::loadCode()
         const bool ok = m_code.load(module, m_editor.mode() == Mode::Play);
         m_loaded = module; // (one that fails to load isn't tried again until it's built again)
         m_markFrames = 60; // (its objects run a while before it counts as harmless)
-        if (ok) m_editor.showStatus(std::format("Code loaded (built in {:.1f} s)", m_build.seconds()));
+        if (ok) m_editor.showStatus(std::format("Loaded the game's code, built in {:.1f} s", m_build.seconds()));
         else {
             m_codeNotice = true;
-            m_editor.showStatus("The code can't be loaded: " + m_code.error(), 8.0f);
+            m_editor.showStatus(ve::failureText("load the game's code", m_code.error()), 8.0f);
         }
     });
 }
@@ -281,7 +281,7 @@ void Session::switchTo(const fs::path& folder)
 {
     std::string error;
     if (const auto p = ve::GameProject::open(folder, &error); !p) {
-        m_editor.showStatus("Can't open the project: " + error, 8.0f);
+        m_editor.showStatus(ve::failureText("open the project", error), 8.0f);
         return;
     }
     m_editor.confirmUnsaved([this, folder] {
@@ -301,10 +301,10 @@ void Session::startWithOpenScene()
     const std::string before = std::exchange(m_project.startScene, scene);
     std::string error;
     if (m_project.save(&error)) {
-        m_editor.showStatus("The game starts with " + scene);
+        m_editor.showStatus("The game now starts with " + scene);
     } else {
         m_project.startScene = before;
-        m_editor.showStatus("Can't save the project: " + error, 8.0f);
+        m_editor.showStatus(ve::failureText("save the project", error), 8.0f);
     }
 }
 
@@ -320,11 +320,11 @@ bool Session::askRecovery() const { return canRecover() && m_opened && !m_engine
 std::string Session::codeState() const
 {
     switch (m_build.state()) {
-    case CodeBuild::State::NoCode: return "No code yet: Code > New component.";
+    case CodeBuild::State::NoCode: return "This project has no code yet.";
     case CodeBuild::State::Unsupported: return m_build.problem();
     case CodeBuild::State::Building: return "Building...";
     case CodeBuild::State::Failed: return std::format("The build failed after {:.1f} s.{}", m_build.seconds(), m_loaded.empty() ? "" : " The older code is still running.");
-    case CodeBuild::State::Ready: return m_build.builds() == 0 ? "Up to date" : std::format("Built in {:.1f} s", m_build.seconds());
+    case CodeBuild::State::Ready: return m_build.builds() == 0 ? "The code is up to date" : std::format("Built in {:.1f} s", m_build.seconds());
     }
     return {};
 }
@@ -332,10 +332,10 @@ std::string Session::codeState() const
 Activity Session::activity() const
 {
     using Kind = Activity::Kind;
-    if (m_game.running()) return {Kind::Playing, std::format("The game is running ({:.0f} s): F2 stops it", m_game.seconds())};
+    if (m_game.running()) return {Kind::Playing, std::format("The game is running ({:.0f} s). Press F2 to stop it.", m_game.seconds())};
     if (m_package.running()) return {Kind::Working, "Packaging: " + m_package.status() + "..."};
     if (m_build.state() == CodeBuild::State::Building) return {Kind::Working, "Building the code..."};
-    if (m_build.state() == CodeBuild::State::Failed) return {Kind::Failed, m_loaded.empty() ? "The code doesn't build" : "The code doesn't build: older code is running"};
+    if (m_build.state() == CodeBuild::State::Failed) return {Kind::Failed, m_loaded.empty() ? "The code doesn't build" : "The code doesn't build. Older code is running."};
     return {};
 }
 
@@ -345,7 +345,7 @@ std::vector<Problem> Session::problems() const
     for (const std::vector<BuildMessage>* list : {&m_shaderErrors, &m_build.messages()})
         for (const BuildMessage& m : *list)
             out.push_back({m.error, m.file.empty() ? std::string() : m.file.filename().string() + (m.line > 0 ? ":" + std::to_string(m.line) : ""), (m.code.empty() ? "" : m.code + ": ") + m.text, m.file, m.line, {}});
-    if (!m_code.error().empty()) out.push_back({.text = m_code.error()});
+    if (!m_code.error().empty()) out.push_back({.text = ve::failureText("load the game's code", m_code.error())});
     if (!m_game.result().empty()) {
         Problem p{.text = "The game stopped: " + m_game.result()};
         if (const auto& crash = m_game.crash()) {
@@ -357,7 +357,7 @@ std::vector<Problem> Session::problems() const
     }
     for (const CaughtFault& f : m_faults) {
         Problem p{true, f.object.empty() ? "" : "'" + f.object + "'", f.fault.summary() + (f.count > 1 ? std::format("  (x{})", f.count) : ""), f.fault.file, f.fault.line, {}};
-        if (f.fault.crash) p.details = {"Its object is switched off. Save and restart the editor if it behaves oddly after this."};
+        if (f.fault.crash) p.details = {"The object was turned off. If the editor behaves oddly after this, save and restart it."};
         out.push_back(std::move(p));
     }
     return out;

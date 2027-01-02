@@ -53,12 +53,12 @@ bool GameRun::start(const ve::GameProject& project, const ve::Json& scene, const
     out << scene.dump();
     out.close();
     if (!out) {
-        m_result = "can't write " + file.string();
+        m_result = file.string() + " can't be written";
         return false;
     }
     std::vector<std::string> arguments = {project.folder.string(), "--scene", file.string(), "--module", module.string()};
     if (!m_process.start(programFolder() / kPlayer, arguments, {.workingDirectory = programFolder(), .environment = {}, .captureOutput = true, .showWindow = true})) {
-        m_result = "can't start it: " + m_process.error();
+        m_result = m_process.error();
         return false;
     }
     m_started = std::chrono::steady_clock::now();
@@ -88,7 +88,7 @@ bool GameRun::update()
     if (code == 0) return true;
     m_crash = ve::readCrashReport(m_crashes);
     const std::string known = ve::describeExitCode(code);
-    m_result = m_crash ? m_crash->summary() : !known.empty() ? known : std::format("it ended with code {} (see its log)", code);
+    m_result = m_crash ? m_crash->summary() : !known.empty() ? known : std::format("it ended with code {}. See the game output.", code);
     return true;
 }
 

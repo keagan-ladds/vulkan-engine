@@ -29,6 +29,7 @@ void applyTheme(QApplication& app)
     p.setColor(QPalette::ToolTipText, colors::kText);
     p.setColor(QPalette::Link, colors::kPrefab);
     for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) p.setColor(QPalette::Disabled, role, QColor(0x68, 0x68, 0x68));
+    p.setColor(QPalette::Disabled, QPalette::Base, QColor(0x26, 0x26, 0x26));
     app.setPalette(p);
     QFont font = app.font();
     font.setPointSizeF(9.0);
@@ -59,7 +60,7 @@ QStatusBar::item { border: none; }
 QStatusBar QLabel { padding: 2px 8px; color: #a0a0a0; }
 QLineEdit, QAbstractSpinBox, QComboBox, QPlainTextEdit { background: #151515; border: 1px solid #383838; border-radius: 4px; padding: 3px 6px; selection-background-color: #2f7dd1; }
 QAbstractSpinBox { padding: 0; }
-QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:hover, QAbstractSpinBox QLineEdit:focus { border: none; background: transparent; padding: 3px 4px; }
+QAbstractSpinBox QLineEdit, QAbstractSpinBox QLineEdit:hover, QAbstractSpinBox QLineEdit:focus { border: none; background: transparent; padding: 3px 5px; }
 QLineEdit:hover, QAbstractSpinBox:hover, QComboBox:hover { border-color: #505050; }
 QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus, QPlainTextEdit:focus { border-color: #2f7dd1; }
 QLineEdit:disabled, QAbstractSpinBox:disabled, QComboBox:disabled { color: #686868; background: #202020; }
@@ -91,11 +92,13 @@ QHeaderView::section { background: #242424; color: #8a8a8a; border: none; paddin
 #problem { color: #ff7366; }
 #sectionHeader { background: #2f2f2f; border: none; border-top: 1px solid #1a1a1a; }
 #sectionTitle { font-weight: 600; text-align: left; border: none; background: transparent; padding: 6px 4px; }
-#fieldGroup { color: #8a8a8a; font-weight: 600; padding-top: 6px; }
+#fieldGroup { color: #c4c4c4; font-weight: 600; text-align: left; border: none; border-top: 1px solid #333333; border-radius: 0; background: transparent; padding: 6px 0 3px 0; }
+#fieldGroup:hover { color: #e4e4e4; background: transparent; }
 #dim { color: #8a8a8a; }
 #rangeEnd { border-top-left-radius: 4px; border-bottom-left-radius: 4px; background: #3a3a3a; color: #b0b0b0; }
 #axisX, #axisY, #axisZ, #axisW { border-top-left-radius: 4px; border-bottom-left-radius: 4px; color: white; font-weight: 600; }
 #axisX { background: #a8363d; } #axisY { background: #4c8a35; } #axisZ { background: #2d62ad; } #axisW { background: #666666; }
+#axisX:disabled, #axisY:disabled, #axisZ:disabled, #axisW:disabled { background: #333333; color: #686868; }
 #axisValue { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 )");
 }
@@ -117,6 +120,7 @@ ads--CTitleBarButton { padding: 2px; border: none; background: transparent; }
 ads--CTitleBarButton:hover { background: #383838; border-radius: 3px; }
 #tabCloseButton { border: none; background: transparent; padding: 0; margin-left: 4px; }
 #tabCloseButton:hover { background: #505050; border-radius: 3px; }
+#layerAdd::menu-indicator { image: none; }
 )";
 }
 
@@ -142,6 +146,16 @@ QIcon icon(const QString& name, const QColor& color)
         {"pin", R"(<path d="M9 4h6v7l3 3H6l3-3zM12 14v7"/>)"},
         {"folder", R"(<path d="M3 6h6l2 2h10v11H3z"/>)"},
         {"reset", R"(<path d="M4 12a8 8 0 102.5-5.8M4 3v5h5"/>)"},
+        {"open", R"(<path d="M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9"/>)"},
+        {"more", R"(<circle cx="12" cy="5" r="1.5" fill="COLOR"/><circle cx="12" cy="12" r="1.5" fill="COLOR"/><circle cx="12" cy="19" r="1.5" fill="COLOR"/>)"},
+        {"terrain", R"(<path d="M3 19l6-10 4 6 2-3 6 7z"/>)"},
+        {"water", R"(<path d="M3 9c3-3 6 3 9 0s6 3 9 0M3 15c3-3 6 3 9 0s6 3 9 0"/>)"},
+        {"spline", R"(<path d="M5 19C5 8 19 16 19 5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/>)"},
+        {"sound", R"(<path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11"/>)"},
+        {"effect", R"(<path d="M12 3l2 6.5L20 12l-6 2.5L12 21l-2-6.5L4 12l6-2.5z"/>)"},
+        {"probe", R"(<circle cx="12" cy="12" r="8.5"/><path d="M8 9a5 5 0 014-2.5"/>)"},
+        {"environment", R"(<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>)"},
+        {"plant", R"(<path d="M12 21v-9M12 12C12 7 8 5 4 5c0 4 3 7 8 7zM12 14c0-4 4-6 8-6 0 4-3 6-8 6z"/>)"},
         {"empty", R"(<circle cx="12" cy="12" r="3"/>)"},
     };
     static QHash<QString, QIcon> made;

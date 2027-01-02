@@ -1041,38 +1041,47 @@ namespace ve {
 void registerNavigationTypes(TypeRegistry& r)
 {
     r.add<NavMeshSurface>("NavMeshSurface", [](TypeBuilder<NavMeshSurface>& t) {
-        t.category("Navigation");
-        t.field("size", &NavMeshSurface::size).tooltip("box centred on the object that agents can use");
+        t.category("Navigation").title("Navigation mesh").about("Works out where characters can walk in the level. Navigation agents need one.");
+        t.field("size", &NavMeshSurface::size).unit("m")
+            .tooltip("The box around the object where agents can walk, in meters. Not used with a build distance: then it is the whole terrain.");
+        t.field("includeTerrain", &NavMeshSurface::includeTerrain).label("Walk on terrain").tooltip("Agents can walk on the terrain.");
+        t.field("includeStaticBodies", &NavMeshSurface::includeStaticBodies).label("Use static bodies")
+            .tooltip("Buildings, rocks and other static rigidbodies block the way or can be walked on.");
+        t.field("includeFoliage", &NavMeshSurface::includeFoliage).label("Avoid plants").tooltip("Solid plants, such as tree trunks, block the way.");
         auto setting = [&t](const char* name, float NavMeshSettings::*m, float lo, float hi, const char* tip) {
-            t.property(name, FieldKind::Float, [m](const NavMeshSurface& s) { return Json(s.settings.*m); },
-                       [m, lo, hi](NavMeshSurface& s, const Json& j) {
-                           if (j.is_number()) s.settings.*m = std::clamp(j.get<float>(), lo, hi);
-                       })
+            return t.property(name, FieldKind::Float, [m](const NavMeshSurface& s) { return Json(s.settings.*m); },
+                              [m, lo, hi](NavMeshSurface& s, const Json& j) {
+                                  if (j.is_number()) s.settings.*m = std::clamp(j.get<float>(), lo, hi);
+                              })
                 .tooltip(tip);
         };
-        setting("agentRadius", &NavMeshSettings::agentRadius, 0.05f, 5.0f, "the navmesh keeps this far from walls");
-        setting("agentHeight", &NavMeshSettings::agentHeight, 0.1f, 10.0f, "headroom needed");
-        setting("agentMaxClimb", &NavMeshSettings::agentMaxClimb, 0.0f, 5.0f, "highest step");
-        setting("maxSlopeDegrees", &NavMeshSettings::maxSlopeDegrees, 0.0f, 89.0f, "steeper ground is not walkable");
-        setting("cellSize", &NavMeshSettings::cellSize, 0.05f, 2.0f, "voxel size (about agentRadius / 2)");
-        setting("tileSize", &NavMeshSettings::tileSize, 4.0f, 256.0f, "m; changes rebuild whole tiles");
-        setting("maxWaterDepth", &NavMeshSettings::maxWaterDepth, -1.0f, 100.0f, "deeper water is not walkable (< 0: no limit)");
-        t.field("includeTerrain", &NavMeshSurface::includeTerrain);
-        t.field("includeStaticBodies", &NavMeshSurface::includeStaticBodies);
-        t.field("includeFoliage", &NavMeshSurface::includeFoliage);
-        t.field("streamRadius", &NavMeshSurface::streamRadius).range(0.0f, 4000.0f).tooltip("> 0: only tiles this close to the camera exist (whole terrain)");
-        t.field("showDebug", &NavMeshSurface::showDebug);
+        setting("agentRadius", &NavMeshSettings::agentRadius, 0.05f, 5.0f, "Agents keep this far from walls. Use the widest agent's radius.")
+            .header("Agents").label("Radius").unit("m");
+        setting("agentHeight", &NavMeshSettings::agentHeight, 0.1f, 10.0f, "Agents only go where there is this much headroom.").label("Height").unit("m");
+        setting("agentMaxClimb", &NavMeshSettings::agentMaxClimb, 0.0f, 5.0f, "Agents can step up onto things this high.").label("Highest step").unit("m");
+        setting("maxSlopeDegrees", &NavMeshSettings::maxSlopeDegrees, 0.0f, 89.0f, "Agents don't walk on ground steeper than this.").label("Steepest slope").unit("°");
+        setting("maxWaterDepth", &NavMeshSettings::maxWaterDepth, -1.0f, 100.0f, "Agents don't walk into water deeper than this. Below 0 is no limit.")
+            .label("Deepest water").unit("m");
+        t.field("streamRadius", &NavMeshSurface::streamRadius).header("Advanced", true).label("Build distance").unit("m").range(0.0f, 4000.0f)
+            .tooltip("For large terrains: builds only the part this close to the camera. 0 builds the whole box at once.");
+        setting("cellSize", &NavMeshSettings::cellSize, 0.05f, 2.0f,
+                "How finely the level is sampled. Lower follows walls better but builds slower. About half the agents' radius is good.")
+            .label("Detail size").unit("m");
+        setting("tileSize", &NavMeshSettings::tileSize, 4.0f, 256.0f,
+                "The mesh is built in tiles this wide. When the level changes, each tile it touches is built again.").unit("m");
+        t.field("showDebug", &NavMeshSurface::showDebug).label("Show in view").tooltip("Draws the walkable area near the camera.");
     });
     r.add<NavAgent>("NavAgent", [](TypeBuilder<NavAgent>& t) {
-        t.category("Navigation");
-        t.field("speed", &NavAgent::speed).range(0.0f, 50.0f).speed(0.01f);
-        t.field("acceleration", &NavAgent::acceleration).range(0.0f, 200.0f);
-        t.field("angularSpeed", &NavAgent::angularSpeed).range(0.0f, 2000.0f);
-        t.field("radius", &NavAgent::radius).range(0.05f, 5.0f).speed(0.01f);
-        t.field("height", &NavAgent::height).range(0.1f, 10.0f);
-        t.field("stoppingDistance", &NavAgent::stoppingDistance).range(0.0f, 20.0f);
-        t.field("updateRotation", &NavAgent::updateRotation);
-        t.field("avoidOthers", &NavAgent::avoidOthers);
+        t.category("Navigation").title("Navigation agent").about("Walks the object to where game code sends it, around obstacles. The scene needs a navigation mesh.");
+        t.field("speed", &NavAgent::speed).unit("m/s").range(0.0f, 50.0f).speed(0.01f).tooltip("How fast it walks.");
+        t.field("acceleration", &NavAgent::acceleration).unit("m/s²").range(0.0f, 200.0f).tooltip("How quickly it reaches its speed and slows down.");
+        t.field("angularSpeed", &NavAgent::angularSpeed).label("Turning speed").unit("°/s").range(0.0f, 2000.0f).tooltip("How quickly it turns toward where it walks.");
+        t.field("updateRotation", &NavAgent::updateRotation).label("Face walking direction")
+            .tooltip("Turns the object to where it walks. Off leaves turning to game code.");
+        t.field("stoppingDistance", &NavAgent::stoppingDistance).unit("m").range(0.0f, 20.0f).tooltip("It has arrived when it is this close to where it was sent.");
+        t.field("avoidOthers", &NavAgent::avoidOthers).header("Avoidance").label("Avoid other agents").tooltip("Steers around other agents.");
+        t.field("radius", &NavAgent::radius).unit("m").range(0.05f, 5.0f).speed(0.01f).tooltip("How much room it takes up when agents avoid each other.");
+        t.field("height", &NavAgent::height).unit("m").range(0.1f, 10.0f).tooltip("How tall it is when agents avoid each other.");
     });
 }
 

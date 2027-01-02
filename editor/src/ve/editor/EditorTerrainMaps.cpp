@@ -54,7 +54,7 @@ bool Editor::setTerrainMapSettings(const Terrain& terrain, const TerrainMapSetti
 {
     std::string error;
     const bool ok = settings.save(onDisk(mapsFolderFor(terrain, m_scenePath)), &error);
-    if (!ok) showStatus("Can't write the maps' settings: " + error);
+    if (!ok) showStatus(failureText("save the settings of the terrain maps", error));
     m_mapsChecked = 0; // (they may be out of date now)
     if (m_mapsWork && !m_mapsWork->bake) m_mapsWork.reset();
     return ok;
@@ -94,7 +94,7 @@ void Editor::updateTerrainMaps(float dt)
             }
             if (!m_mapsError.empty()) log::error("Terrain maps: {}", m_mapsError);
             else log::info("Terrain maps: baked in {:.1f} s, {} of {} chunks changed", work->seconds, work->result.written, work->result.chunks);
-            showStatus(m_mapsError.empty() ? std::format("Terrain maps baked in {:.1f} s", work->seconds) : "The terrain maps can't be baked: " + m_mapsError);
+            showStatus(m_mapsError.empty() ? std::format("Baked the terrain maps in {:.1f} s", work->seconds) : failureText("bake the terrain maps", m_mapsError));
         } else if (terrain && terrain->id() == work->terrain && terrain->version() == work->version) {
             if (!work->current && (m_mapsCurrent || m_mapsChecked != work->terrain)) log::warn("The terrain's maps (moisture, water...) are out of date: Bake maps on the Terrain");
             m_mapsCurrent = work->current;

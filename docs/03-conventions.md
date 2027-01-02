@@ -758,6 +758,19 @@ t.field("weapon", &Archer::weapon).assets(".weapon");              // std::strin
 const float damage = ve::assetData<Weapon>(weapon)->damage;        // never null; follows the file
 ```
 
+What people see of a field is set in the same line; the stored value and its name in files never change:
+
+```cpp
+t.field("mass", &Crate::mass).unit("kg").zero("Automatic");         // 0 is shown as "Automatic"
+t.field("lean", &Crate::lean).radians();                            // shown in degrees; .asSlope(), .asSize()
+t.field("fuse", &Crate::fuse).unit("s").usableIf<Crate>([](const Crate& c) { return c.explodes; }); // else greyed out
+```
+
+Also: `.alongGround()` (a vec2 whose numbers are X and Z), `.structure("TerrainMaterial")` (a JSON property shown as that
+struct's fields) and `.notSaved()` (a handier view of what another, `.hidden()` field saves, such as a terrain's wave lengths).
+
+How to word labels, units and tooltips: docs/32-editor-text.md. Test: `scene.fields_shown`.
+
 `.mood` and `.ambience` (docs/07-audio.md) are made this way. Tests: `assets.data_types`, `code` in
 `tools/test_editor.py`.
 
@@ -997,7 +1010,7 @@ already stands over a chimney when the level begins. `temperature` < 1 gives a
 lazier, redder fire; more `layers` gives a fuller one. `haze` (0 = off) sets the
 heat shimmer above the flames; the sandbox uses 1 for the campfire and 0.6 for
 torches. Everything is editable in the editor's inspector. For more than that,
-**Turn into an effect file** there and go on in the effect editor.
+**Convert to effect file** there and go on in the effect editor.
 
 ### Animated characters (skinned glTF)
 

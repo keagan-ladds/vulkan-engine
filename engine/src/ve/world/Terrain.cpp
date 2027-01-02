@@ -2850,32 +2850,47 @@ std::vector<FieldChoice> biomeWeightChoices()
 
 namespace {
 
+template <class T>
+bool hasPatches(const T& x) { return x.patchFrequency > 0.0f; }
+
 // What biomes and sub-biomes have in common.
 template <class T>
-void groundFields(TypeBuilder<T>& t)
+void groundFields(TypeBuilder<T>& t, const char* header)
 {
-    t.field("color", &TerrainGround::color).color();
-    t.field("color2", &TerrainGround::color2).color().tooltip("mixed in by noise (colorNoiseFrequency)");
-    t.field("colorNoiseFrequency", &TerrainGround::colorNoiseFrequency).range(0.0f, 1.0f).speed(0.0005f);
-    t.field("colorNoiseSeed", &TerrainGround::colorNoiseSeed);
-    t.field("patchColor", &TerrainGround::patchColor).color();
-    t.field("patchFrequency", &TerrainGround::patchFrequency).range(0.0f, 1.0f).speed(0.0005f).tooltip("0 = no patches");
-    t.field("patchSeed", &TerrainGround::patchSeed);
-    t.field("patchCoverage", &TerrainGround::patchCoverage).range(0.0f, 1.0f).speed(0.01f);
-    t.field("patchStrength", &TerrainGround::patchStrength).range(0.0f, 1.0f).speed(0.01f);
+    t.field("color", &TerrainGround::color).color().header(header).tooltip("Main color of the ground.");
+    t.field("color2", &TerrainGround::color2).color().label("Second color").tooltip("Color mixed into the main one in soft patches.");
+    t.field("colorNoiseFrequency", &TerrainGround::colorNoiseFrequency).range(0.0f, 1.0f).speed(0.0005f).label("Color patch size").asSize().zero("Off")
+        .tooltip("Size of the areas in which each color shows. Off shows only the main color.");
+    t.field("patchFrequency", &TerrainGround::patchFrequency).range(0.0f, 1.0f).speed(0.0005f).header("Patches").label("Size").asSize().zero("Off")
+        .tooltip("Average distance from one patch to the next. Off shows no patches.");
+    t.field("patchColor", &TerrainGround::patchColor).template usableIf<T>(hasPatches<T>).label("Color").color().tooltip("Color of worn, dry or wet spots.");
+    t.field("patchCoverage", &TerrainGround::patchCoverage).template usableIf<T>(hasPatches<T>).label("Coverage").range(0.0f, 1.0f).speed(0.01f).tooltip("Share of the ground that patches cover, from 0 to 1.");
+    t.field("patchStrength", &TerrainGround::patchStrength).template usableIf<T>(hasPatches<T>).label("Strength").range(0.0f, 1.0f).speed(0.01f)
+        .tooltip("How much the patch color replaces the ground's. 1 hides it fully.");
 }
 
 /// @param coverage the tooltip of `coverage`
 template <class T>
 void placementFields(TypeBuilder<T>& t, const char* coverage)
 {
-    t.field("minHeight", &TerrainPlacement::minHeight).speed(0.1f).tooltip("lies by itself between these heights (m)...");
-    t.field("maxHeight", &TerrainPlacement::maxHeight).speed(0.1f);
-    t.field("maxSlope", &TerrainPlacement::maxSlope).range(0.0f, 1.0f).speed(0.005f).tooltip("...up to this slope (1 - normal.y)...");
+    t.field("minHeight", &TerrainPlacement::minHeight).speed(0.1f).header("Placement").label("Lowest ground").unit("m")
+        .tooltip("Lowest ground it occurs on by itself.");
+    t.field("maxHeight", &TerrainPlacement::maxHeight).speed(0.1f).label("Highest ground").unit("m").tooltip("Highest ground it occurs on by itself.");
+    t.field("maxSlope", &TerrainPlacement::maxSlope).range(0.0f, 1.0f).speed(0.005f).label("Steepest slope").asSlope()
+        .tooltip("Steepest ground it occurs on. 0° is flat, 90° is vertical.");
     t.field("coverage", &TerrainPlacement::coverage).range(0.0f, 1.0f).speed(0.005f).tooltip(coverage);
-    t.field("coverageFrequency", &TerrainPlacement::coverageFrequency).range(0.0f, 1.0f).speed(0.0001f)
-        .tooltip("size of the patches (1/m): smaller = bigger regions");
-    t.field("coverageSeed", &TerrainPlacement::coverageSeed);
+    t.field("coverageFrequency", &TerrainPlacement::coverageFrequency).template usableIf<T>([](const T& x) { return x.coverage > 0.0f; }).range(0.0f, 1.0f).speed(0.0001f).label("Region size").asSize().zero("Everywhere")
+        .tooltip("Size of the regions it covers. Everywhere fills all the ground that the other rules allow.");
+}
+
+/// The seeds of both, last and closed.
+template <class T>
+void seedFields(TypeBuilder<T>& t)
+{
+    t.field("colorNoiseSeed", &TerrainGround::colorNoiseSeed).header("Advanced", true).label("Color mix seed")
+        .tooltip("Change this for a different pattern of the two colors.");
+    t.field("patchSeed", &TerrainGround::patchSeed).template usableIf<T>(hasPatches<T>).tooltip("Change this to move the patches.");
+    t.field("coverageSeed", &TerrainPlacement::coverageSeed).template usableIf<T>([](const T& x) { return x.coverage > 0.0f; }).tooltip("Change this to move the covered regions.");
 }
 
 } // namespace
@@ -2885,129 +2900,196 @@ void registerTerrainTypes(TypeRegistry& r)
     // Plain data (biome files and the editor's biome panel). The JSON keys are
     // the scene files' biome keys (see biomeToJson / biomeFromJson).
     r.add<TerrainBiome>("TerrainBiome", [](TypeBuilder<TerrainBiome>& t) {
-        t.category("World").asset({.extension = ".biome", .title = "Biome"});
-        t.field("name", &TerrainBiome::name).tooltip("what vegetation and stamps call it; unique per terrain");
-        groundFields(t);
-        placementFields(t, "...over about this fraction of that area (noise patches). 0 = only where stamps / the brush paint it. "
-                           "Ignored for the first biome, which fills whatever the others leave");
+        t.category("World").asset({.extension = ".biome", .title = "Biome", .about = "A kind of land, with its ground and what grows on it. Changes affect every scene that uses it."});
+        t.title("Biome");
+        t.about("A kind of land, such as savanna or swamp: how its ground looks, where it lies and what grows there.");
+        t.field("name", &TerrainBiome::name).tooltip("What plants, stamps and roads call it. Each biome of a terrain needs its own name.");
+        groundFields(t, "Ground");
+        placementFields(t, "Share of the allowed ground it covers. 0 leaves it to stamps, masks and the brush. Ignored for the terrain's first biome, which fills the rest.");
+        seedFields(t);
     });
     r.add<TerrainSubBiome>("TerrainSubBiome", [](TypeBuilder<TerrainSubBiome>& t) {
-        t.category("World").asset({.extension = ".subbiome", .title = "Sub-biome", .folder = "biomes"});
-        t.field("name", &TerrainSubBiome::name).tooltip("what a TerrainMask, a river or a lake calls it; unique per terrain");
-        t.field("parent", &TerrainSubBiome::parent).choices(biomeChoices).header("Where it lies").tooltip("the biome it is part of: it lies only there. None = in every biome");
-        placementFields(t, "...over about this fraction of that area (noise patches). 0 = only where a TerrainMask, a river or a lake lays it");
-        t.field("ownGround", &TerrainSubBiome::ownGround).header("Ground").tooltip("the ground looks as set here; off: as the biome's");
-        groundFields(t);
+        t.category("World").asset({.extension = ".subbiome", .title = "Sub-biome", .folder = "biomes", .about = "A variation inside a biome, such as a clearing or a river bank. Changes affect every scene that uses it."});
+        t.title("Sub-biome");
+        t.about("A variation within a biome, such as a clearing or a riverbank. It changes only what it sets.");
+        t.field("name", &TerrainSubBiome::name).tooltip("What terrain masks, rivers and lakes call it. Each sub-biome of a terrain needs its own name.");
+        t.field("parent", &TerrainSubBiome::parent).choices(biomeChoices).label("Parent biome")
+            .tooltip("Biome it belongs to. It appears only there. Empty allows every biome.");
+        t.field("ownGround", &TerrainSubBiome::ownGround).header("Ground").label("Override ground").tooltip("Uses the ground colors below. Off keeps the biome's own ground.");
+        groundFields(t, "");
+        placementFields(t, "Share of the allowed ground it covers. 0 leaves it to terrain masks, rivers and lakes.");
+        seedFields(t);
     });
     r.add<TerrainMaterial>("TerrainMaterial", [](TypeBuilder<TerrainMaterial>& t) {
         t.category("World");
-        t.field("albedo", &TerrainMaterial::albedo).assets(".png .jpg .jpeg .tga");
-        t.field("normal", &TerrainMaterial::normal).assets(".png .jpg .jpeg .tga");
-        t.field("roughness", &TerrainMaterial::roughness).assets(".png .jpg .jpeg .tga");
-        t.field("ao", &TerrainMaterial::ao).assets(".png .jpg .jpeg .tga");
-        t.field("height", &TerrainMaterial::height).assets(".png .jpg .jpeg .tga")
-            .tooltip("height / displacement map (white = high); empty = the albedo's alpha");
-        t.field("heightScale", &TerrainMaterial::heightScale).range(0.0f, 0.5f).speed(0.002f)
-            .tooltip("relief of the height map close to the camera (m, parallax); 0 = flat");
-        t.field("size", &TerrainMaterial::size).range(0.05f, 1000.0f).speed(0.05f).tooltip("metres per texture repeat");
-        t.field("tint", &TerrainMaterial::tint).color();
-        t.field("normalStrength", &TerrainMaterial::normalStrength).range(0.0f, 4.0f).speed(0.01f);
-        t.field("microShadow", &TerrainMaterial::microShadow).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("how far the AO map also shadows the sun when it is low (pits go dark); 0 = ambient light only");
-        t.field("roughnessValue", &TerrainMaterial::roughnessValue).range(0.0f, 1.0f).speed(0.01f).tooltip("without a roughness map");
-        t.field("biomeColor", &TerrainMaterial::biomeColor).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("0 = the texture's colours, 1 = the biome's colour carrying the texture's detail");
+        t.title("Ground material");
+        t.about("Textures for the ground of a biome. Every texture is optional.");
+        t.field("albedo", &TerrainMaterial::albedo).assets(".png .jpg .jpeg .tga").label("Color texture")
+            .tooltip("Color of the ground. Empty keeps the biome's colors.");
+        t.field("normal", &TerrainMaterial::normal).assets(".png .jpg .jpeg .tga").label("Normal map")
+            .tooltip("Small bumps that catch the light. Uses the OpenGL convention, where green points up.");
+        t.field("roughness", &TerrainMaterial::roughness).assets(".png .jpg .jpeg .tga").label("Roughness map")
+            .tooltip("Grayscale: white is rough, black is smooth. Empty uses the Roughness value.");
+        t.field("ao", &TerrainMaterial::ao).assets(".png .jpg .jpeg .tga").label("Occlusion map")
+            .tooltip("Grayscale: dark where little light reaches, such as between stones.");
+        t.field("height", &TerrainMaterial::height).assets(".png .jpg .jpeg .tga").label("Height map")
+            .tooltip("Grayscale, white is high. It sharpens the borders with other ground. Empty uses the alpha of the color texture.");
+        t.field("size", &TerrainMaterial::size).range(0.05f, 1000.0f).speed(0.05f).header("Appearance").label("Texture size").unit("m")
+            .tooltip("Ground that one repeat of the textures covers.");
+        t.field("tint", &TerrainMaterial::tint).color().tooltip("Color that multiplies the color texture. White leaves it as it is.");
+        t.field("biomeColor", &TerrainMaterial::biomeColor).range(0.0f, 1.0f).speed(0.01f).label("Biome color amount")
+            .tooltip("0 shows the texture's own colors, 1 the biome's colors with the detail of the texture.");
+        t.field("normalStrength", &TerrainMaterial::normalStrength).range(0.0f, 4.0f).speed(0.01f)
+            .tooltip("How strong the bumps of the normal map look. 0 is flat.");
+        t.field("roughnessValue", &TerrainMaterial::roughnessValue).range(0.0f, 1.0f).speed(0.01f).label("Roughness")
+            .tooltip("Used without a roughness map: 0 is a mirror, 1 is fully matte.");
+        t.field("heightScale", &TerrainMaterial::heightScale).range(0.0f, 0.5f).speed(0.002f).label("Relief depth").unit("m")
+            .tooltip("How deep the height map looks close to the camera. Stony ground suits 0.03 to 0.08. 0 is flat.");
+        t.field("microShadow", &TerrainMaterial::microShadow).range(0.0f, 1.0f).speed(0.01f).label("Small shadows")
+            .tooltip("How much the occlusion map also darkens direct light when the sun is low. 0 darkens ambient light only.");
     });
     r.add<Terrain>("Terrain", [](TypeBuilder<Terrain>& t) {
         t.category("World");
-        t.field("seed", &Terrain::seed);
-        t.field("size", &Terrain::size).range(16.0f, 16384.0f).speed(1.0f);
-        t.field("cellSize", &Terrain::cellSize).range(0.25f, 16.0f).speed(0.05f);
-        t.field("chunkCells", &Terrain::chunkCells).range(4.0f, 128.0f);
-        t.field("tileCacheMB", &Terrain::tileCacheMB).range(1.0f, 4096.0f).tooltip("sample tiles kept in memory");
-        t.field("lodFactor", &Terrain::lodFactor).range(1.1f, 8.0f).speed(0.01f).tooltip("higher = finer ground further away");
-        t.field("colliderDistance", &Terrain::colliderDistance).range(32.0f, 4096.0f)
-            .tooltip("physics tiles around the camera, characters and dynamic bodies");
-        t.field("baseHeight", &Terrain::baseHeight);
-        t.field("noiseFrequency", &Terrain::noiseFrequency).range(0.0f, 0.1f).speed(0.0001f);
-        t.field("noiseAmplitude", &Terrain::noiseAmplitude).range(0.0f, 500.0f);
-        t.field("noiseOctaves", &Terrain::noiseOctaves).range(1.0f, 8.0f);
-        t.field("waves", &Terrain::waves).tooltip("amplitude, x frequency, z frequency");
-        t.field("borderStart", &Terrain::borderStart).range(0.0f, 10000.0f);
-        t.field("borderEnd", &Terrain::borderEnd).range(0.0f, 10000.0f);
-        t.field("borderHeight", &Terrain::borderHeight).range(0.0f, 1000.0f);
-        t.field("borderNoise", &Terrain::borderNoise).range(0.0f, 1000.0f);
-        t.field("borderNoiseFrequency", &Terrain::borderNoiseFrequency).range(0.0f, 0.1f).speed(0.0001f);
-        t.field("heightmap", &Terrain::heightmap).assets(".png .r16 .raw")
-            .tooltip("imported heights over the whole terrain (16-bit grayscale PNG or raw .r16); empty = procedural");
-        t.field("heightRange", &Terrain::heightRange).tooltip("heights (m) of the heightmap's black and white");
-        t.field("proceduralOnHeightmap", &Terrain::proceduralOnHeightmap).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("with a heightmap: how much of the procedural hills / waves to add on top");
-        t.field("biomeMap", &Terrain::biomeMap).assets(".png")
-            .tooltip("painted biome regions over the whole terrain (8-bit grayscale PNG, one value per biome); empty = the biomes' own rules");
-        t.field("biomeMapNames", &Terrain::biomeMapNames).weights("pixel value", 0.0f, 255.0f, 0.0f).choices(biomeChoices).tooltip("pixel value of each biome in the biome map");
-        t.field("biomeMapBlend", &Terrain::biomeMapBlend).range(0.0f, 200.0f).tooltip("m over which regions of the biome map fade into each other");
-        t.field("waterLevel", &Terrain::waterLevel);
-        t.field("rockColor", &Terrain::rockColor).color();
-        t.field("mudColor", &Terrain::mudColor).color();
-        t.field("steepStart", &Terrain::steepStart).range(0.0f, 1.0f).speed(0.005f);
-        t.field("steepEnd", &Terrain::steepEnd).range(0.0f, 1.0f).speed(0.005f);
-        t.field("borderRockStart", &Terrain::borderRockStart);
-        t.field("borderRockEnd", &Terrain::borderRockEnd);
-        t.field("borderRock", &Terrain::borderRock).range(0.0f, 1.0f).speed(0.01f);
-        t.field("brightnessVariation", &Terrain::brightnessVariation).range(0.0f, 1.0f).speed(0.01f);
+        t.about("The landscape: hills, biomes, stamps and brush edits, with what grows on it. Use one in a scene.");
+        t.field("size", &Terrain::size).range(16.0f, 16384.0f).speed(1.0f).unit("m")
+            .tooltip("Length of each side of the square terrain, centered on the object.");
+        t.field("cellSize", &Terrain::cellSize).range(0.25f, 16.0f).speed(0.05f).label("Height sample spacing").unit("m")
+            .tooltip("Distance between height samples. Lower shows finer shapes and takes more memory and time.");
+        t.field("baseHeight", &Terrain::baseHeight).unit("m").tooltip("Average height of the ground, above the object.");
+        t.field("waterLevel", &Terrain::waterLevel).unit("m").tooltip("Height of the sea. Ground below it turns to mud and counts as under water.");
+        t.field("seed", &Terrain::seed).label("Random seed").tooltip("Change this for a different landscape.");
+        t.field("noiseAmplitude", &Terrain::noiseAmplitude).range(0.0f, 500.0f).header("Hills").label("Hill height").unit("m")
+            .tooltip("Difference between the lowest and highest hills. 0 makes none.");
+        t.field("noiseFrequency", &Terrain::noiseFrequency).range(0.0f, 0.1f).speed(0.0001f).label("Hill size").asSize()
+            .tooltip("Average distance from one hill to the next.");
+        t.field("noiseOctaves", &Terrain::noiseOctaves).range(1.0f, 8.0f).label("Hill detail").tooltip("Higher adds smaller bumps to the hills.");
+        t.field("waves", &Terrain::waves).hidden();
+        t.property("waveHeight", FieldKind::Float, [](const Terrain& x) { return Json(x.waves.x); }, [](Terrain& x, const Json& j) { x.waves.x = j.get<float>(); })
+            .notSaved().range(0.0f, 500.0f).label("Rolling wave height").unit("m").zero("Off").tooltip("Height of long, regular waves in the ground.");
+        t.property("waveLengthX", FieldKind::Float, [](const Terrain& x) { return Json(x.waves.y > 0.0f ? std::round(glm::two_pi<float>() / x.waves.y * 100.0f) / 100.0f : 0.0f); },
+                   [](Terrain& x, const Json& j) { x.waves.y = j.get<float>() > 0.0f ? glm::two_pi<float>() / j.get<float>() : 0.0f; })
+            .notSaved().range(0.0f, 10000.0f).speed(1.0f).label("Wave length along X").unit("m").zero("Flat").tooltip("Distance from one wave to the next along the terrain's X axis.");
+        t.property("waveLengthZ", FieldKind::Float, [](const Terrain& x) { return Json(x.waves.z > 0.0f ? std::round(glm::two_pi<float>() / x.waves.z * 100.0f) / 100.0f : 0.0f); },
+                   [](Terrain& x, const Json& j) { x.waves.z = j.get<float>() > 0.0f ? glm::two_pi<float>() / j.get<float>() : 0.0f; })
+            .notSaved().range(0.0f, 10000.0f).speed(1.0f).label("Wave length along Z").unit("m").zero("Flat").tooltip("Distance from one wave to the next along the terrain's Z axis.");
+        t.field("heightmap", &Terrain::heightmap).assets(".png .r16 .raw").header("Heightmap")
+            .tooltip("Imported heights that replace the base height and hills: a 16-bit grayscale PNG or a raw .r16. Empty generates the land.");
+        t.field("heightRange", &Terrain::heightRange).usableIf<Terrain>([](const Terrain& x) { return !x.heightmap.empty(); }).fromTo().unit("m").tooltip("Heights of the heightmap's black and white, above the object.");
+        t.field("proceduralOnHeightmap", &Terrain::proceduralOnHeightmap).usableIf<Terrain>([](const Terrain& x) { return !x.heightmap.empty(); }).range(0.0f, 1.0f).speed(0.01f).label("Added hills")
+            .tooltip("How much of the hills and waves is added on top of the heightmap. 0 adds none, 1 all.");
+        t.field("borderHeight", &Terrain::borderHeight).range(0.0f, 1000.0f).header("Border mountains").label("Mountain height").unit("m")
+            .tooltip("Least height of the mountains around the edge of the terrain.");
+        t.field("borderNoise", &Terrain::borderNoise).range(0.0f, 1000.0f).label("Height variation").unit("m")
+            .tooltip("Random height added on top of the mountains.");
+        t.field("borderNoiseFrequency", &Terrain::borderNoiseFrequency).range(0.0f, 0.1f).speed(0.0001f).label("Peak distance").asSize()
+            .tooltip("Average distance from one peak to the next.");
+        t.field("borderStart", &Terrain::borderStart).range(0.0f, 10000.0f).label("Start distance").unit("m")
+            .tooltip("Distance from the center where the mountains begin to rise.");
+        t.field("borderEnd", &Terrain::borderEnd).range(0.0f, 10000.0f).label("Full height distance").unit("m")
+            .tooltip("Distance from the center where the mountains reach their full height.");
+        t.field("biomeMap", &Terrain::biomeMap).assets(".png").header("Biome map")
+            .tooltip("Painted regions over the whole terrain: an 8-bit grayscale PNG with one value for each biome. Empty uses the biomes' own rules.");
+        t.field("biomeMapNames", &Terrain::biomeMapNames).weights("pixel value", 0.0f, 255.0f, 0.0f).choices(biomeChoices).label("Map values")
+            .tooltip("Which gray value of the biome map, from 0 to 255, stands for which biome.");
+        t.field("biomeMapBlend", &Terrain::biomeMapBlend).usableIf<Terrain>([](const Terrain& x) { return !x.biomeMap.empty(); }).range(0.0f, 200.0f).label("Blend distance").unit("m")
+            .tooltip("Distance over which neighboring regions of the biome map fade into each other.");
+        t.field("rockColor", &Terrain::rockColor).color().header("Rock").tooltip("Color of steep slopes and border mountains.");
+        t.field("steepStart", &Terrain::steepStart).range(0.0f, 1.0f).speed(0.005f).label("Rock starts at slope").asSlope()
+            .tooltip("Slope where rock begins to show. 0° is flat, 90° is vertical.");
+        t.field("steepEnd", &Terrain::steepEnd).range(0.0f, 1.0f).speed(0.005f).label("Full rock at slope").asSlope()
+            .tooltip("Slope where the ground is all rock. 0° is flat, 90° is vertical.");
+        t.field("borderRock", &Terrain::borderRock).range(0.0f, 1.0f).speed(0.01f).label("Border rock amount")
+            .tooltip("How much rock covers the border mountains, from 0 to 1.");
+        t.field("borderRockStart", &Terrain::borderRockStart).label("Border rock start").unit("m")
+            .tooltip("Distance from the center where the border mountains begin to turn to rock.");
+        t.field("borderRockEnd", &Terrain::borderRockEnd).label("Border rock end").unit("m")
+            .tooltip("Distance from the center where the border rock reaches its full amount.");
+        t.property("rockMaterial", FieldKind::Json, [](const Terrain& x) { return Terrain::materialJson(x.rockMaterial); },
+                   [](Terrain& x, const Json& j) { x.rockMaterial = Terrain::materialFromJson(j); })
+            .structure("TerrainMaterial").label("Rock textures").tooltip("Textures of steep slopes and border mountains.");
+        t.field("mudColor", &Terrain::mudColor).color().header("Appearance").tooltip("Color of ground under water and along shores.");
+        t.field("brightnessVariation", &Terrain::brightnessVariation).range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("Random light and dark areas on the ground. 0 turns them off.");
+        t.field("detailTexture", &Terrain::detailTexture).assets(".png .jpg .jpeg .tga")
+            .tooltip("Grayscale texture that breaks up the ground colors. Empty uses none.");
+        t.field("detailScales", &Terrain::detailScales).hidden();
+        t.property("detailSize", FieldKind::Float, [](const Terrain& x) { return Json(x.detailScales.x); }, [](Terrain& x, const Json& j) { x.detailScales.x = j.get<float>(); })
+            .notSaved().range(0.0f, 100.0f).speed(0.001f).label("Detail size").asSize().zero("Off").tooltip("Ground that one repeat of the detail texture covers.");
+        t.property("detailSize2", FieldKind::Float, [](const Terrain& x) { return Json(x.detailScales.y); }, [](Terrain& x, const Json& j) { x.detailScales.y = j.get<float>(); })
+            .notSaved().range(0.0f, 100.0f).speed(0.001f).label("Second detail size").asSize().zero("Off").tooltip("The detail texture is mixed with itself at this size, which hides its repeats.");
+        t.field("foliageMargin", &Terrain::foliageMargin).range(0.0f, 10000.0f).header("Vegetation").label("Edge margin").unit("m")
+            .tooltip("Keeps foliage this far inside the edges of the terrain.");
+        t.field("foliageFocus", &Terrain::foliageFocus).choices(objectChoices<GameObject>, true).label("Collider focus")
+            .tooltip("Object around which plants are solid, such as the player. Empty uses the camera.");
+        t.field("foliagePreload", &Terrain::foliagePreload).label("Preload foliage")
+            .tooltip("Places the foliage in view before the first picture, so that none pops in.");
+        t.field("mapsFolder", &Terrain::mapsFolder).label("Baked maps folder")
+            .tooltip("Folder of the baked maps (moisture, water, shade) that plant rules read. Baking the maps sets it.");
+        t.field("lodFactor", &Terrain::lodFactor).range(1.1f, 8.0f).speed(0.01f).header("Distance").label("Ground detail")
+            .tooltip("Higher keeps the ground detailed further away and costs more.");
+        t.field("colliderDistance", &Terrain::colliderDistance).range(32.0f, 4096.0f).unit("m")
+            .tooltip("The ground is solid within this distance of the camera, characters and moving bodies.");
+        t.field("chunkCells", &Terrain::chunkCells).range(4.0f, 128.0f).header("Advanced", true).label("Cells per tile")
+            .tooltip("Height samples along each side of the smallest ground tile.");
+        t.field("tileCacheMB", &Terrain::tileCacheMB).range(1.0f, 4096.0f).label("Height cache").unit("MB")
+            .tooltip("Memory for height samples. Beyond it they are generated again when needed.");
+        t.field("foliageCellSize", &Terrain::foliageCellSize).range(4.0f, 1024.0f).unit("m").tooltip("Size of the squares in which foliage loads.");
+        t.field("wetnessSlot", &Terrain::wetnessSlot).range(-1.0f, 7.0f).label("Wetness channel").tooltip("Which ground wetness channel the weather controls. -1 uses none.");
         t.property("edits", FieldKind::Json, [](const Terrain& x) { return x.editsJson(); },
                    [](Terrain& x, const Json& j) { x.setEditsJson(j); })
             .hidden();
-        t.property("rockMaterial", FieldKind::Json, [](const Terrain& x) { return Terrain::materialJson(x.rockMaterial); },
-                   [](Terrain& x, const Json& j) { x.rockMaterial = Terrain::materialFromJson(j); })
-            .tooltip("optional rock texture (projected from three sides): {albedo, normal, roughness, ao, height, size, tint, "
-                     "normalStrength, roughnessValue, biomeColor, heightScale, microShadow}");
-        t.field("detailTexture", &Terrain::detailTexture).assets(".png .jpg .jpeg .tga");
-        t.field("detailScales", &Terrain::detailScales);
-        t.field("wetnessSlot", &Terrain::wetnessSlot).range(-1.0f, 7.0f);
-        t.field("mapsFolder", &Terrain::mapsFolder).tooltip("folder with the baked terrain maps (moisture, water, shade...): Bake maps sets it");
         t.property("biomes", FieldKind::Json, [](const Terrain& x) { return x.biomesJson(); },
                    [](Terrain& x, const Json& j) { x.setBiomesJson(j); })
             .tooltip("[{asset: 'biomes/x.biome'}]. Biome 0 fills the rest, later biomes paint over earlier ones")
             .hidden(); // the editor has its own lists of both (the Tools panel)
         t.property("subBiomes", FieldKind::Json, [](const Terrain& x) { return x.subBiomesJson(); },
                    [](Terrain& x, const Json& j) { x.setSubBiomesJson(j); })
-            .tooltip("[{asset: 'biomes/x.subbiome'}]: variations laid by TerrainMask areas (powerline corridors, clearings)")
+            .tooltip("Sub-biomes used by this terrain.")
             .hidden();
-        t.field("foliageMargin", &Terrain::foliageMargin).range(0.0f, 10000.0f).header("What grows").tooltip("foliage keeps this far inside the terrain's edges (m)");
-        t.field("foliageCellSize", &Terrain::foliageCellSize).range(4.0f, 1024.0f).tooltip("foliage streaming cell size (m)");
-        t.field("foliageFocus", &Terrain::foliageFocus).choices(objectChoices<GameObject>, true).tooltip("object name; foliage colliders stream around it (else the camera)");
-        t.field("foliagePreload", &Terrain::foliagePreload).tooltip("places what's in view before the first picture");
     });
     r.add<TerrainMask>("TerrainMask", [](TypeBuilder<TerrainMask>& t) {
         t.category("World");
-        t.field("biome", &TerrainMask::biome).choices(biomeChoices).tooltip("the biome laid here, one the Terrain lists (none: the land keeps its own)");
-        t.field("subBiome", &TerrainMask::subBiome).choices(subBiomeChoices).tooltip("the sub-biome laid here, one the Terrain lists; over the biome, if both are set");
-        t.field("strength", &TerrainMask::strength).range(0.0f, 1.0f).speed(0.01f);
-        t.field("width", &TerrainMask::width).range(0.0f, 10000.0f).speed(0.05f).tooltip("on a spline: corridor width (m)");
-        t.field("radius", &TerrainMask::radius).range(0.0f, 10000.0f).speed(0.05f).tooltip("without a spline: circle radius (m)");
-        t.field("falloff", &TerrainMask::falloff).range(0.0f, 1000.0f).speed(0.05f);
+        t.about("Lays a biome or sub-biome along the object's spline or, without one, in a circle around it.");
+        t.field("biome", &TerrainMask::biome).choices(biomeChoices).tooltip("Biome painted here, from the terrain's list. Empty keeps the biome that is already there.");
+        t.field("subBiome", &TerrainMask::subBiome).choices(subBiomeChoices).label("Sub-biome")
+            .tooltip("Sub-biome painted here, from the terrain's list. It covers the biome if both are set.");
+        t.field("strength", &TerrainMask::strength).range(0.0f, 1.0f).speed(0.01f).tooltip("How strongly the biome or sub-biome replaces the ground, from 0 to 1.");
+        t.field("width", &TerrainMask::width).usableIf<TerrainMask>([](const TerrainMask& m) { return m.gameObject().getComponent<Spline>() != nullptr; }).range(0.0f, 10000.0f).speed(0.05f).header("Shape").label("Spline width").unit("m")
+            .tooltip("With a spline: full width of the strip, multiplied by the width of each point.");
+        t.field("radius", &TerrainMask::radius).usableIf<TerrainMask>([](const TerrainMask& m) { return !m.gameObject().getComponent<Spline>(); }).range(0.0f, 10000.0f).speed(0.05f).label("Circle radius").unit("m")
+            .tooltip("Without a spline: size of the circle around the object.");
+        t.field("falloff", &TerrainMask::falloff).range(0.0f, 1000.0f).speed(0.05f).unit("m").tooltip("Distance over which the edges fade out.");
     });
     r.add<TerrainStamp>("TerrainStamp", [](TypeBuilder<TerrainStamp>& t) {
         t.category("World");
-        t.enumField("mode", &TerrainStamp::mode, {"Flatten (to this height)", "Raise", "Image (adds its heights)"});
-        t.field("image", &TerrainStamp::image).assets(".png .r16 .raw").tooltip("Image: grayscale heights, black = none");
-        t.field("imageSize", &TerrainStamp::imageSize).range(1.0f, 100000.0f).tooltip("Image: side of the square it covers (m)");
-        t.field("radius", &TerrainStamp::radius).range(0.0f, 10000.0f);
-        t.field("falloff", &TerrainStamp::falloff).range(0.0f, 10000.0f);
-        t.field("noiseAmplitude", &TerrainStamp::noiseAmplitude).tooltip("Flatten: noisy pools / bumps added to the target height");
-        t.field("noiseFrequency", &TerrainStamp::noiseFrequency).range(0.0f, 1.0f).speed(0.001f);
-        t.field("noiseSeed", &TerrainStamp::noiseSeed);
-        t.field("height", &TerrainStamp::height).tooltip("Raise: peak height (negative = pit). Image: what white adds (m)");
-        t.field("exponent", &TerrainStamp::exponent).range(0.1f, 8.0f).speed(0.01f);
-        t.field("ridgeAmount", &TerrainStamp::ridgeAmount);
-        t.field("ridgeFrequency", &TerrainStamp::ridgeFrequency).range(0.0f, 1.0f).speed(0.001f);
-        t.field("ridgeSeed", &TerrainStamp::ridgeSeed);
-        t.field("biome", &TerrainStamp::biome).choices(biomeChoices).tooltip("painted around the stamp");
-        t.field("biomeRadius", &TerrainStamp::biomeRadius).range(0.0f, 10000.0f);
-        t.field("biomeFalloff", &TerrainStamp::biomeFalloff).range(0.0f, 10000.0f);
-        t.field("biomeStrength", &TerrainStamp::biomeStrength).range(0.0f, 1.0f).speed(0.01f);
+        t.about("Shapes the terrain around the object: a flat place, a hill, a pit or an imported shape. It can paint a biome too.");
+        t.enumField("mode", &TerrainStamp::mode, {"Flatten", "Raise", "Image"})
+            .tooltip("Flatten levels the ground to the object's height, Raise makes a hill or pit, Image adds the heights of a picture.");
+        t.field("height", &TerrainStamp::height).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode != TerrainStamp::Mode::Flatten; }).unit("m")
+            .tooltip("Raise: height of the hill, below 0 for a pit. Image: height that white adds.");
+        t.field("radius", &TerrainStamp::radius).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode != TerrainStamp::Mode::Image; }).range(0.0f, 10000.0f).unit("m")
+            .tooltip("Full effect within this distance of the object.");
+        t.field("falloff", &TerrainStamp::falloff).range(0.0f, 10000.0f).unit("m")
+            .tooltip("Distance over which the effect fades into the land. For Image it reaches inwards from the edges.");
+        t.field("exponent", &TerrainStamp::exponent).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Raise; }).range(0.1f, 8.0f).speed(0.01f).header("Raise").label("Peak sharpness")
+            .tooltip("Shape of the slopes: 1 is even, higher gives a sharper peak, lower a rounder one.");
+        t.field("ridgeAmount", &TerrainStamp::ridgeAmount).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Raise; }).label("Ridge height").unit("m").tooltip("Height of rocky ridges added to the hill. 0 adds none.");
+        t.field("ridgeFrequency", &TerrainStamp::ridgeFrequency).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Raise && s.ridgeAmount != 0.0f; }).range(0.0f, 1.0f).speed(0.001f).label("Ridge distance").asSize().tooltip("Average distance from one ridge to the next.");
+        t.field("noiseAmplitude", &TerrainStamp::noiseAmplitude).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Flatten; }).header("Flatten").label("Bump height").unit("m")
+            .tooltip("Height of bumps added to the flat ground. 0 keeps it level.");
+        t.field("noiseFrequency", &TerrainStamp::noiseFrequency).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Flatten && s.noiseAmplitude != 0.0f; }).range(0.0f, 1.0f).speed(0.001f).label("Bump size").asSize()
+            .tooltip("Average distance from one bump to the next.");
+        t.field("image", &TerrainStamp::image).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Image; }).assets(".png .r16 .raw").header("Image")
+            .tooltip("Grayscale heights, a 16-bit PNG or a raw .r16. Black adds nothing. The image rotates with the object.");
+        t.field("imageSize", &TerrainStamp::imageSize).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Image; }).range(1.0f, 100000.0f).unit("m").tooltip("Length of each side of the square that the image covers.");
+        t.field("biome", &TerrainStamp::biome).choices(biomeChoices).header("Painted ground")
+            .tooltip("Terrain biome painted around the object. Empty paints none.");
+        t.field("biomeRadius", &TerrainStamp::biomeRadius).usableIf<TerrainStamp>([](const TerrainStamp& s) { return !s.biome.empty(); }).range(0.0f, 10000.0f).unit("m").tooltip("The biome is painted in full within this distance.");
+        t.field("biomeFalloff", &TerrainStamp::biomeFalloff).usableIf<TerrainStamp>([](const TerrainStamp& s) { return !s.biome.empty(); }).range(0.0f, 10000.0f).unit("m")
+            .tooltip("Distance beyond the biome radius over which it fades out.");
+        t.field("biomeStrength", &TerrainStamp::biomeStrength).usableIf<TerrainStamp>([](const TerrainStamp& s) { return !s.biome.empty(); }).range(0.0f, 1.0f).speed(0.01f).tooltip("How much of the biome is painted, from 0 to 1.");
+        t.field("ridgeSeed", &TerrainStamp::ridgeSeed).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Raise; }).header("Advanced", true).tooltip("Change this for different ridges.");
+        t.field("noiseSeed", &TerrainStamp::noiseSeed).usableIf<TerrainStamp>([](const TerrainStamp& s) { return s.mode == TerrainStamp::Mode::Flatten; }).label("Bump seed").tooltip("Change this for different bumps.");
     });
 }
 

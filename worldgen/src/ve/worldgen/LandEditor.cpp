@@ -92,7 +92,7 @@ const char* usualName(Type type)
 LandEditor::LandEditor(std::filesystem::path folder) : m_folder(std::move(folder)), m_recipe(Recipe::load(m_folder / "world.json"))
 {
     if (!vfs::exists(file()))
-        throw std::runtime_error("the layout of this world is painted (layout/elevation.png), not described: there is no layout/land.json to edit");
+        throw std::runtime_error("This world's layout is painted (layout/elevation.png), so it can't be edited here. Only worlds with a layout/land.json can.");
     m_text = textOf(m_folder / "world.json");
     m_json = LayerJson::parse(m_text);
     m_layers = m_savedLayers = m_json.at("layers");
@@ -324,7 +324,7 @@ LandItem LandEditor::addRegion(const std::string& biome, LandShape shape)
 void LandEditor::removeSelected()
 {
     if (m_layer >= 0) {
-        if (m_layers.size() == 1) throw std::runtime_error("A world needs a layer: turn this one off instead");
+        if (m_layers.size() == 1) throw std::runtime_error("A world needs at least one layer. Turn this one off instead.");
         LayerJson layers = m_layers;
         layers.erase(layers.begin() + m_layer);
         Recipe recipe = recipeWith(layers);

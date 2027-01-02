@@ -440,8 +440,8 @@ struct TerrainShape {
     float borderStart = 200.0f; ///< mountains rise from this distance from the centre...
     float borderEnd = 315.0f;   ///< ...to full height here
     float borderHeight = 55.0f;     ///< Height of the border mountains (m).
-    float borderNoise = 60.0f;      ///< Distance (m) the border's start wanders by noise.
-    float borderNoiseFrequency = 0.009f; ///< Frequency (1/m) of that wandering.
+    float borderNoise = 60.0f;      ///< Height (m) that noise adds to the border's mountains.
+    float borderNoiseFrequency = 0.009f; ///< Frequency (1/m) of that noise.
     /// Imported heights (an asset path: a 16-bit grayscale PNG or a raw .r16)
     /// covering the terrain's whole extent; "" = fully procedural. With one,
     /// it replaces baseHeight and the hills, and everything else (stamps,

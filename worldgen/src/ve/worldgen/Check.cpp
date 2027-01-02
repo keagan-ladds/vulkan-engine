@@ -10,7 +10,7 @@ namespace ve::worldgen {
 
 namespace {
 
-std::string at(glm::vec2 p) { return std::format("at [{:.0f}, {:.0f}]", p.x, p.y); }
+std::string at(glm::vec2 p) { return std::format("at X {:.0f} m, Z {:.0f} m", p.x, p.y); }
 
 // The levellest place for a site within 250 m of where it is, on dry land (nullopt = none is good enough).
 std::optional<glm::vec2> betterPlace(const Grid<float>& ground, const Site& s, float driest, float maxEarthwork)
@@ -73,8 +73,8 @@ std::string trappedWater(const Recipe& recipe, const Grid<float>& ground)
         if (up > most) most = up, level = filled[i];
     }
     if (deep * 20 <= ground.count()) return {};
-    return std::format("water can't leave {:.0f} % of the map, so erosion fills it up to about {:.0f} m: put a lake in it{}, or draw the mountains with a gap (a valley doesn't cut through them)",
-                       100.0 * double(deep) / double(ground.count()), level, recipe.lakes ? "" : " (and \"lakes\": true in world.json)");
+    return std::format("Water can't leave {:.0f}% of the map, so erosion will fill it up to about {:.0f} m. Draw a lake there{}, or leave a gap in the mountains. A valley doesn't cut through them.",
+                       100.0 * double(deep) / double(ground.count()), level, recipe.lakes ? "" : " and set \"lakes\" to true in world.json");
 }
 
 std::vector<Finding> checkWorld(const World& world, const BakeResult& result)
@@ -87,7 +87,7 @@ std::vector<Finding> checkWorld(const World& world, const BakeResult& result)
     const auto warn = [&](std::string text) { out.push_back({false, std::move(text)}); };
 
     if (const size_t cut = result.clippedLow + result.clippedHigh)
-        warn(std::format("{} samples ({:.2f} % of the map) are beyond heightRange and cut off flat", cut, 100.0 * double(cut) / double(result.height.count())));
+        warn(std::format("{} samples ({:.2f}% of the map) are outside the world's height range and were cut off flat. Change \"heightRange\" in world.json to keep them.", cut, 100.0 * double(cut) / double(result.height.count())));
 
     // The land as it is described, before the erosion.
     Grid<float> described(recipe.side(32.0f), recipe.size);
@@ -100,13 +100,13 @@ std::vector<Finding> checkWorld(const World& world, const BakeResult& result)
         const bool wet = recipe.seaLevel != kNoSea && s.natural < recipe.seaLevel;
         std::string instead;
         if (wet || s.earthwork > accept.maxEarthwork)
-            if (const auto p = betterPlace(result.height, s, recipe.seaLevel, accept.maxEarthwork)) instead = std::format("; [{:.0f}, {:.0f}] would do", p->x, p->y);
-        if (wet) error(std::format("site \"{}\" is in the water: its middle is {:.1f} m deep, {}{}", s.key.name, recipe.seaLevel - s.natural, at(s.at), instead));
-        else if (s.earthwork > accept.maxEarthwork) error(std::format("site \"{}\" is on uneven ground: levelling it moves {:.1f} m of earth, more than {:.1f}, {}{}", s.key.name, s.earthwork, accept.maxEarthwork, at(s.at), instead));
+            if (const auto p = betterPlace(result.height, s, recipe.seaLevel, accept.maxEarthwork)) instead = std::format(" A place that works is at X {:.0f} m, Z {:.0f} m.", p->x, p->y);
+        if (wet) error(std::format("Site \"{}\" is in the water: its center is {:.1f} m deep, {}.{}", s.key.name, recipe.seaLevel - s.natural, at(s.at), instead));
+        else if (s.earthwork > accept.maxEarthwork) error(std::format("Site \"{}\" is on uneven ground: leveling it moves {:.1f} m of earth, more than the limit of {:.1f} m, {}.{}", s.key.name, s.earthwork, accept.maxEarthwork, at(s.at), instead));
         for (const River& r : f.rivers)
             for (size_t i = 1; i < r.nodes.size(); ++i)
                 if (distanceTo({r.nodes[i - 1].at, r.nodes[i].at}, s.at) < 0.8f * s.radius + 0.5f * r.nodes[i].width) {
-                    error(std::format("\"{}\" runs through site \"{}\" {}", r.key.name, s.key.name, at(s.at)));
+                    error(std::format("River \"{}\" runs through site \"{}\" {}.", r.key.name, s.key.name, at(s.at)));
                     break;
                 }
     }
@@ -125,38 +125,38 @@ std::vector<Finding> checkWorld(const World& world, const BakeResult& result)
             else if (!r.to.empty() && previous.contains(r.road)) parent[root(r.to)] = root(previous[r.road]);
         }
         for (const Site& s : f.sites)
-            if (f.sites.size() > 1 && root(s.key.name) != root(f.sites.front().key.name)) error(std::format("no road leads from site \"{}\" to site \"{}\"", f.sites.front().key.name, s.key.name));
+            if (f.sites.size() > 1 && root(s.key.name) != root(f.sites.front().key.name)) error(std::format("No road leads from site \"{}\" to site \"{}\".", f.sites.front().key.name, s.key.name));
     }
 
     // Roads.
     const auto stop = [](const std::string& name) { return name.empty() ? std::string("a place on the way") : "\"" + name + "\""; };
     for (const Route& r : f.routes) {
-        const std::string which = std::format("road \"{}\" from {} to {}", r.road, stop(r.from), stop(r.to));
-        if (!r.found) error(which + " finds no way");
-        if (r.grade > recipe.roads.maxGradeDegrees) error(std::format("{} climbs {:.1f} degrees, more than {:.1f}, {}", which, r.grade, recipe.roads.maxGradeDegrees, at(r.gradeAt)));
+        const std::string which = std::format("Road \"{}\" from {} to {}", r.road, stop(r.from), stop(r.to));
+        if (!r.found) error(which + " can't find a way.");
+        if (r.grade > recipe.roads.maxGradeDegrees) error(std::format("{} climbs {:.1f}°, more than the limit of {:.1f}°, {}.", which, r.grade, recipe.roads.maxGradeDegrees, at(r.gradeAt)));
         const float minutes = r.length / accept.driveSpeed / 60.0f;
         if (r.found && !r.from.empty() && !r.to.empty() && (minutes < accept.driveMinutes.x || minutes > accept.driveMinutes.y))
-            warn(std::format("{} is a drive of {:.1f} minutes ({:.0f} m), not {:.1f} to {:.1f}", which, minutes, r.length, accept.driveMinutes.x, accept.driveMinutes.y));
+            warn(std::format("{} takes {:.1f} minutes to drive ({:.0f} m). It should take {:.1f} to {:.1f} minutes.", which, minutes, r.length, accept.driveMinutes.x, accept.driveMinutes.y));
     }
     for (const Crossing& c : f.crossings)
-        if (c.bridge) warn(std::format("road \"{}\" needs a bridge over {}: {:.0f} m of water, {:.1f} m deep, {}", c.road, c.river.empty() ? "a lake" : "\"" + c.river + "\"", c.width, c.depth, at(c.at)));
+        if (c.bridge) warn(std::format("Road \"{}\" needs a bridge over {}: {:.0f} m of water, {:.1f} m deep, {}.", c.road, c.river.empty() ? "a lake" : "\"" + c.river + "\"", c.width, c.depth, at(c.at)));
 
     // Rivers.
     for (const River& r : f.rivers)
-        if (r.cut > accept.maxRiverCut) error(std::format("\"{}\" would run uphill: it cuts {:.1f} m deep through a rise, more than {:.1f}, {}", r.key.name, r.cut, accept.maxRiverCut, at(r.cutAt)));
+        if (r.cut > accept.maxRiverCut) error(std::format("River \"{}\" would run uphill: it cuts {:.1f} m deep through a rise, more than the limit of {:.1f} m, {}.", r.key.name, r.cut, accept.maxRiverCut, at(r.cutAt)));
 
     // Biomes.
     if (!result.biomes.empty())
         for (const auto& [name, percent] : accept.minPercent) {
             size_t count = 0;
             for (const uint8_t v : result.biomes.values()) count += recipe.biomes.at(v) == name;
-            if (const float share = 100.0f * float(count) / float(result.biomes.count()); share < percent) warn(std::format("{} covers {:.1f} % of the map, less than {:.1f}", name, share, percent));
+            if (const float share = 100.0f * float(count) / float(result.biomes.count()); share < percent) warn(std::format("{} covers {:.1f}% of the map, less than the {:.1f}% it should.", name, share, percent));
         }
 
     // The ring.
     if (accept.closedToDegrees > 0.0f && result.height.cell() <= kExportCell) {
         const glm::vec2 from = f.sites.empty() ? glm::vec2(0.0f) : f.sites.front().at;
-        if (canLeave(result.height, from, accept.closedToDegrees)) error(std::format("the map isn't closed: slopes up to {:.0f} degrees lead from [{:.0f}, {:.0f}] to its edge", accept.closedToDegrees, from.x, from.y));
+        if (canLeave(result.height, from, accept.closedToDegrees)) error(std::format("The map isn't closed: slopes of up to {:.0f}° lead from X {:.0f} m, Z {:.0f} m to its edge.", accept.closedToDegrees, from.x, from.y));
     }
     std::stable_sort(out.begin(), out.end(), [](const Finding& a, const Finding& b) { return a.error > b.error; });
     return out;

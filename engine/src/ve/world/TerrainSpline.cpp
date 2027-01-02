@@ -307,32 +307,46 @@ void registerTerrainSplineTypes(TypeRegistry& r)
 {
     r.add<TerrainSpline>("TerrainSpline", [](TypeBuilder<TerrainSpline>& t) {
         t.category("World");
-        t.field("width", &TerrainSpline::width).range(0.0f, 1000.0f).speed(0.05f).tooltip("full width of the flat surface (m)");
-        t.field("falloff", &TerrainSpline::falloff).range(0.0f, 1000.0f).speed(0.05f).tooltip("blends back into the land over this (m)");
-        t.field("flatten", &TerrainSpline::flatten).tooltip("shape the ground to the road's height");
-        t.field("followGround", &TerrainSpline::followGround).tooltip("height = the ground under it, smoothed (else the spline's height)");
-        t.field("smoothing", &TerrainSpline::smoothing).range(0.0f, 1000.0f).speed(0.5f).tooltip("followGround: smoothing length (m)");
-        t.field("heightOffset", &TerrainSpline::heightOffset).range(-100.0f, 100.0f).speed(0.01f).tooltip("< 0 sinks the road (m)");
-        t.field("biome", &TerrainSpline::biome).choices(biomeChoices).tooltip("a Terrain biome painted under the road (empty = none)");
-        t.field("biomeStrength", &TerrainSpline::biomeStrength).range(0.0f, 1.0f).speed(0.01f);
-        t.field("biomeFalloff", &TerrainSpline::biomeFalloff).range(0.0f, 100.0f).speed(0.05f).tooltip("beyond the width (m)");
-        t.field("material", &TerrainSpline::material).assets(".material").tooltip("surface mesh material (empty = no mesh)");
+        t.about("A road, path or track along a spline. It shapes the terrain, paints a biome and can lay a surface with its own material.");
+        t.field("width", &TerrainSpline::width).range(0.0f, 1000.0f).speed(0.05f).unit("m")
+            .tooltip("Full width of the road, multiplied by the width of each spline point.");
+        t.field("falloff", &TerrainSpline::falloff).range(0.0f, 1000.0f).speed(0.05f).unit("m")
+            .tooltip("Distance on each side over which the road blends back into the land.");
+        t.field("flatten", &TerrainSpline::flatten).header("Height").label("Flatten ground")
+            .tooltip("Shapes the ground to the road's height across its width.");
+        t.field("followGround", &TerrainSpline::followGround)
+            .tooltip("The road follows the ground under it, smoothed. Off: it follows the height of the spline, for ramps and embankments.");
+        t.field("smoothing", &TerrainSpline::smoothing).range(0.0f, 1000.0f).speed(0.5f).label("Smoothing length").unit("m")
+            .tooltip("Length over which bumps along the road are evened out. Only with Follow ground.");
+        t.field("heightOffset", &TerrainSpline::heightOffset).range(-100.0f, 100.0f).speed(0.01f).unit("m")
+            .tooltip("Raises the road above its path. Below 0 sinks it into the ground.");
+        t.field("biome", &TerrainSpline::biome).choices(biomeChoices).header("Painted ground")
+            .tooltip("Terrain biome painted under the road. Empty paints none.");
+        t.field("biomeStrength", &TerrainSpline::biomeStrength).range(0.0f, 1.0f).speed(0.01f).tooltip("How much of the biome is painted, from 0 to 1.");
+        t.field("biomeFalloff", &TerrainSpline::biomeFalloff).range(0.0f, 100.0f).speed(0.05f).unit("m")
+            .tooltip("Distance beyond the road's width over which the painted biome fades out.");
+        t.field("material", &TerrainSpline::material).assets(".material").header("Surface")
+            .tooltip("Material of the road's surface. Empty shows only the painted biome.");
+        t.field("surfaceWidth", &TerrainSpline::surfaceWidth).range(0.0f, 1000.0f).speed(0.05f).unit("m")
+            .tooltip("Width of the surface, multiplied by the width of each spline point. 0 uses the road's width.");
+        t.field("uvLength", &TerrainSpline::uvLength).range(0.01f, 1000.0f).speed(0.05f).label("Texture length").unit("m")
+            .tooltip("Length of road that one repeat of the texture covers.");
         t.field("landTint", &TerrainSpline::landTint).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("how much the material takes on the colour of the land it runs through: one road, redder in the savanna and darker in the jungle (needs vertexColorWeight 1)");
-        t.field("surfaceWidth", &TerrainSpline::surfaceWidth).range(0.0f, 1000.0f).speed(0.05f).tooltip("0 = width");
-        t.field("uvLength", &TerrainSpline::uvLength).range(0.01f, 1000.0f).speed(0.05f).tooltip("metres per texture repeat along");
-        t.field("surfaceLift", &TerrainSpline::surfaceLift).range(0.0f, 1.0f).speed(0.005f);
-        t.field("castShadows", &TerrainSpline::castShadows);
-        t.field("edgeFade", &TerrainSpline::edgeFade).range(0.0f, 20.0f).speed(0.05f)
-            .tooltip("the surface fades into the ground over this beyond its width (m; Transparent material with vertexColorWeight 1)");
-        t.field("tracks", &TerrainSpline::tracks).range(0.0f, 8.0f)
-            .tooltip("> 0: the material is laid as this many ruts (2 = a two-track) instead of one surface");
-        t.field("trackSpacing", &TerrainSpline::trackSpacing).range(0.0f, 10.0f).speed(0.01f).tooltip("rut centre to centre (m)");
-        t.field("trackWidth", &TerrainSpline::trackWidth).range(0.02f, 5.0f).speed(0.01f).tooltip("each rut (m)");
-        t.field("trackDepth", &TerrainSpline::trackDepth).range(0.0f, 1.0f).speed(0.005f).tooltip("rut floor below its edges (m)");
-        t.field("trackEdgeNoise", &TerrainSpline::trackEdgeNoise).range(0.0f, 2.0f).speed(0.005f)
-            .tooltip("how far rut edges wander (m; 0 = straight)");
-        t.field("trackSeed", &TerrainSpline::trackSeed).tooltip("another value: another ragged pattern");
+            .tooltip("How much the surface takes on the color of the land around it. 0 leaves the material as it is. Needs a material with Vertex color weight 1.");
+        t.field("edgeFade", &TerrainSpline::edgeFade).range(0.0f, 20.0f).speed(0.05f).unit("m")
+            .tooltip("Distance beyond the width over which the surface fades into the ground. Needs a blending material with Vertex color weight 1.");
+        t.field("surfaceLift", &TerrainSpline::surfaceLift).range(0.0f, 1.0f).speed(0.005f).unit("m")
+            .tooltip("Height of the surface above the ground. Raise it if the terrain shows through.");
+        t.field("castShadows", &TerrainSpline::castShadows).tooltip("The surface casts shadows. Roads rarely need it.");
+        t.field("tracks", &TerrainSpline::tracks).range(0.0f, 8.0f).header("Wheel tracks").label("Track count")
+            .tooltip("Draws the surface as this many ruts with ground between them: 2 for a dirt road. 0 lays one full surface.");
+        t.field("trackSpacing", &TerrainSpline::trackSpacing).range(0.0f, 10.0f).speed(0.01f).unit("m")
+            .tooltip("Distance between the middles of neighboring ruts.");
+        t.field("trackWidth", &TerrainSpline::trackWidth).range(0.02f, 5.0f).speed(0.01f).unit("m").tooltip("Width of each rut.");
+        t.field("trackDepth", &TerrainSpline::trackDepth).range(0.0f, 1.0f).speed(0.005f).unit("m").tooltip("How far the floor of a rut lies below its edges.");
+        t.field("trackEdgeNoise", &TerrainSpline::trackEdgeNoise).range(0.0f, 2.0f).speed(0.005f).label("Edge roughness").unit("m")
+            .tooltip("How far the edges of the ruts wander in and out. 0 makes them straight.");
+        t.field("trackSeed", &TerrainSpline::trackSeed).label("Random seed").tooltip("Change this for a different pattern of the ruts.");
         t.onChanged([](TerrainSpline& s) { s.markDirty(); });
     });
 }

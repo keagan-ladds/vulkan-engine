@@ -41,16 +41,25 @@ public:
     bool busy() const;
     /// Shows a value without calling onChange.
     void show(double value);
+    /// Shows what the number is in after it ("m", "°"; "" = nothing).
+    void setUnit(const QString& unit);
+    /// What a 0 is shown as ("Off", "Automatic"; "" = 0).
+    void setZero(const QString& text);
 
 protected:
     bool eventFilter(QObject* object, QEvent* event) override;
     bool event(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     QString textFromValue(double value) const override;
+    double valueFromText(const QString& text) const override;
+    QValidator::State validate(QString& text, int& at) const override;
     void stepBy(int steps) override;
 
 private:
+    QString numberIn(const QString& text) const; ///< Without the unit.
+
     double m_speed;
+    QString m_unit, m_zero;
     bool m_pressed = false, m_dragging = false, m_changed = false;
     double m_from = 0.0;
     int m_startX = 0;

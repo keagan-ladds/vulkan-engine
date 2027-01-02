@@ -222,7 +222,7 @@ Toolchain findToolchain(const fs::path& work)
                                        "-property", "installationPath", "-utf8"});
     folder = folder.substr(0, folder.find_first_of("\r\n"));
     if (folder.empty()) {
-        t.error = "Building code needs Visual Studio (or its Build Tools) with \"Desktop development with C++\".";
+        t.error = "Building code needs Visual Studio or its Build Tools, with \"Desktop development with C++\" installed.";
         return t;
     }
     const fs::path vs = folder, tools = vs / "Common7/IDE/CommonExtensions/Microsoft/CMake";
@@ -230,7 +230,7 @@ Toolchain findToolchain(const fs::path& work)
     t.ninja = tools / "Ninja/ninja.exe";
     std::error_code ec;
     if (!fs::exists(t.cmake, ec) || !fs::exists(t.ninja, ec)) {
-        t.error = "Visual Studio's \"C++ CMake tools for Windows\" aren't installed (add them in the Visual Studio Installer).";
+        t.error = "Visual Studio's \"C++ CMake tools for Windows\" aren't installed. Add them in the Visual Studio Installer.";
         return t;
     }
     // The compiler's environment is what vcvars64.bat leaves behind.
@@ -249,7 +249,7 @@ Toolchain findToolchain(const fs::path& work)
         if (!now || line.substr(eq + 1) != now) t.environment.emplace_back(name, line.substr(eq + 1));
     }
     if (std::none_of(t.environment.begin(), t.environment.end(), [](const auto& e) { return e.first == "INCLUDE"; }) && !std::getenv("INCLUDE"))
-        t.error = "Visual Studio's vcvars64.bat failed: repair the C++ tools in the Visual Studio Installer.";
+        t.error = "Visual Studio's C++ tools don't work. Repair them in the Visual Studio Installer.";
     t.environment.emplace_back("VSLANG", "1033"); // English messages, where installed
     if (!std::getenv("VULKAN_SDK")) t.environment.emplace_back("VULKAN_SDK", VE_SDK_VULKAN);
 #else
@@ -324,7 +324,7 @@ CodeBuild::CodeBuild(const ve::GameProject& project) : m_project(project)
     m_out = m_source / "out";
     if (std::string(VE_SDK_BUILD_DIR).empty()) {
         m_state = State::Unsupported;
-        m_problem = "This editor was built without support for game code (build it with Visual Studio).";
+        m_problem = "This editor can't build game code. Build the editor itself with Visual Studio to change that.";
         m_scanned = true;
         return;
     }
@@ -502,7 +502,7 @@ void CodeBuild::finish(bool ok)
             fs::copy_file(m_out / file, folder / file, fs::copy_options::overwrite_existing, ec);
             if (ec) {
                 ok = false;
-                m_messages.insert(m_messages.begin(), {true, {}, 0, "", std::string("can't copy ") + file + ": " + ec.message()});
+                m_messages.insert(m_messages.begin(), {true, {}, 0, "", std::string("Couldn't copy ") + file + ": " + ec.message()});
                 break;
             }
         }
@@ -514,7 +514,7 @@ void CodeBuild::finish(bool ok)
     }
     m_state = ok ? State::Ready : State::Failed;
     if (!ok && std::none_of(m_messages.begin(), m_messages.end(), [](const BuildMessage& m) { return m.error; }))
-        m_messages.insert(m_messages.begin(), {true, {}, 0, "", "the build failed: see its output"});
+        m_messages.insert(m_messages.begin(), {true, {}, 0, "", "The build failed. See the build output."});
     m_seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - m_started).count();
     if (ok) ve::log::info("Code: built in {:.2f} s", m_seconds);
     else ve::log::error("Code: build failed after {:.2f} s\n{}", m_seconds, m_output);

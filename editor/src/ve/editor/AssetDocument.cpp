@@ -4,13 +4,24 @@
 #include "ve/scene/SceneSerializer.hpp"
 #include "ve/world/TerrainPlants.hpp"
 
+#include <algorithm>
 #include <filesystem>
+#include <iterator>
+#include <string_view>
 
 namespace ve {
 
 namespace {
 
 std::string stem(const std::string& path) { return std::filesystem::path(path).stem().string(); }
+
+/// Where a group of a biome's or sub-biome's fields comes on its page, the same for both.
+size_t placeOf(std::string_view header)
+{
+    static constexpr std::string_view kOrder[] = {"", "Ground", "Patches", "Placement"};
+    if (header == "Advanced") return std::size(kOrder) + 1;
+    return size_t(std::find(std::begin(kOrder), std::end(kOrder), header) - std::begin(kOrder)); // (any other: before Advanced)
+}
 
 } // namespace
 
@@ -141,21 +152,48 @@ std::vector<AssetDocument::Part> AssetDocument::parts()
     const bool borrowed = kind() == Kind::SubBiome && !m_subBiome.ownGround; // (its ground is the biome's)
     const auto look = [](const std::string& field) { return field.starts_with("color") || field.starts_with("patch"); };
     const auto addOf = [&](const char* title, const TypeInfo* t, void* object, bool optional = false) {
-        Part part{title, {}, object, optional};
+        Part part{title, {}, object, optional, t};
         if (t)
             for (const FieldInfo& f : t->fields)
-                if (!f.hidden && !(plant && f.name == "biomes") && !(borrowed && look(f.name))) part.fields.push_back(&f);
+                if (!f.hidden && !(plant && f.name == "biomes")) part.fields.push_back(&f);
+        all.push_back(std::move(part));
+    };
+    // A biome or sub-biome: its groups in the order of placeOf.
+    const auto addLand = [&](const char* type, void* object) {
+        struct Group {
+            const FieldInfo* first;
+            std::vector<const FieldInfo*> fields;
+        };
+        std::vector<Group> groups;
+        const TypeInfo* t = TypeRegistry::get().find(type);
+        if (!t) return;
+        for (const FieldInfo& f : t->fields) {
+            if (groups.empty() || !f.header.empty()) groups.push_back({&f, {}});
+            if (!f.hidden && !(borrowed && look(f.name))) groups.back().fields.push_back(&f);
+        }
+        std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) { return placeOf(a.first->header) < placeOf(b.first->header); });
+        Part part{"", {}, object, false, t};
+        for (Group& g : groups) {
+            if (g.fields.empty()) continue;
+            if (const FieldInfo*& f = g.fields.front(); f->header != g.first->header) { // (the field with the heading is left out)
+                FieldInfo& headed = m_headed.try_emplace(f->name, *f).first->second;
+                headed.header = g.first->header;
+                headed.headerClosed = g.first->headerClosed;
+                f = &headed;
+            }
+            part.fields.insert(part.fields.end(), g.fields.begin(), g.fields.end());
+        }
         all.push_back(std::move(part));
     };
     const auto add = [&](const char* title, const char* type, void* object, bool optional = false) { addOf(title, TypeRegistry::get().find(type), object, optional); };
     switch (kind()) {
     case Kind::Biome:
-        add("Look and placement", "TerrainBiome", &m_biome);
-        add("Ground material (optional)", "TerrainMaterial", &m_biome.material, true);
+        addLand("TerrainBiome", &m_biome);
+        add("Ground textures", "TerrainMaterial", &m_biome.material, true);
         break;
     case Kind::SubBiome:
-        add("", "TerrainSubBiome", &m_subBiome);
-        if (m_subBiome.ownGround) add("Textures of its ground", "TerrainMaterial", &m_subBiome.material);
+        addLand("TerrainSubBiome", &m_subBiome);
+        if (m_subBiome.ownGround) add("Ground textures", "TerrainMaterial", &m_subBiome.material, true);
         break;
     case Kind::Foliage: add("", "FoliageType", m_foliage.get()); break;
     case Kind::Grass: add("", "GrassLayer", m_grass.get()); break;
@@ -183,14 +221,13 @@ std::vector<SubBiomePlant>* AssetDocument::plantRules(bool grass)
 std::string AssetDocument::about() const
 {
     switch (kind()) {
-    case Kind::Biome: return "Shared by every terrain that lists it. The terrain grows its plants.";
+    case Kind::Biome: return "A kind of land and the plants that grow on it. Changes affect every terrain that uses it.";
     case Kind::SubBiome:
-        return "What is different in some places of a biome: other plants, another ground. It lies where a TerrainMask, a river or a lake lays it, or by itself with a coverage. Shared by every terrain that lists it.";
-    case Kind::Foliage: return "Grows where a terrain's biomes list it. Other plants avoid it by its name: " + stem(m_path);
-    case Kind::Grass: return "Grows where a terrain's biomes list it.";
+        return "A variation inside a biome, such as a clearing. Place it with a terrain mask, river or lake, or give it a coverage to spread by itself.";
+    case Kind::Foliage: return "A plant that biomes place by themselves. Changes affect every biome that uses it.";
+    case Kind::Grass: return "A grass that biomes grow by themselves. Changes affect every biome that uses it.";
     case Kind::Material:
-        return "Shared by every model whose glTF material is named '" + stem(m_path) +
-               "' (or names this file in its \"material\" custom property). Same file in metallicRoughness and occlusion = one ORM texture.";
+        return "Used by every model whose material is named \"" + stem(m_path) + "\". Changes affect all of them.";
     case Kind::Custom: return m_type ? m_type->asset.about : std::string();
     default: return {};
     }

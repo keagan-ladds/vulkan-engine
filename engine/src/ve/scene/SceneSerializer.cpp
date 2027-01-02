@@ -75,7 +75,8 @@ uint64_t SceneSerializer::idFromString(const std::string& s)
 Json SceneSerializer::serializeFields(const TypeInfo& type, const void* object)
 {
     Json fields = Json::object();
-    for (const FieldInfo& f : type.fields) fields[f.name] = f.get(object);
+    for (const FieldInfo& f : type.fields)
+        if (f.saved) fields[f.name] = f.get(object);
     return fields;
 }
 

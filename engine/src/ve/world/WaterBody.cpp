@@ -244,37 +244,51 @@ namespace {
 /// The WaterLook fields, shared by River and Lake.
 template <class T> void lookFields(TypeBuilder<T>& t)
 {
-    t.field("deepColor", &T::deepColor).color();
-    t.field("shallowColor", &T::shallowColor).color();
-    t.field("absorption", &T::absorption).range(0.0f, 10.0f).speed(0.01f).tooltip("how quickly shallow turns to deep (per m)");
-    t.field("shoreFoam", &T::shoreFoam).range(0.0f, 2.0f).speed(0.01f).tooltip("foam where the water meets the ground (0 = none; shows mostly where the water is fast)");
-    t.field("rapidsFoam", &T::rapidsFoam).range(0.0f, 4.0f).speed(0.01f).tooltip("foam and rough water at rapids and joins");
-    t.field("flowScale", &T::flowScale).range(0.25f, 64.0f).speed(0.05f).tooltip("size of the flowing ripples (m per repeat)");
-    t.field("flowStrength", &T::flowStrength).range(0.0f, 4.0f).speed(0.01f).tooltip("how strong the flowing ripples are");
-    t.field("rippleScale", &T::rippleScale).range(0.01f, 5.0f).speed(0.01f).tooltip("wind ripples: larger = smaller ripples");
-    t.field("rippleStrength", &T::rippleStrength).range(0.0f, 1.0f).speed(0.005f).tooltip("wind ripples' strength");
-    t.field("caustics", &T::caustics).range(0.0f, 3.0f).speed(0.01f).tooltip("bright lines of focused sunlight on the bed (0 = none)");
-    t.field("causticScale", &T::causticScale).range(0.1f, 10.0f).speed(0.01f).tooltip("size of a caustic cell (m across)");
-    t.field("causticDispersion", &T::causticDispersion).range(0.0f, 1.0f).speed(0.01f).tooltip("rainbow fringes on the caustic lines (0 = white)");
-    t.field("refraction", &T::refraction).range(0.0f, 2.0f).speed(0.01f).tooltip("how much the bed seen through the water bends");
-    t.field("waveHeight", &T::waveHeight).range(0.0f, 0.5f).speed(0.002f).tooltip("height of the wind's small waves near the camera (m; needs tessellation)");
-    t.field("underwaterFog", &T::underwaterFog).range(0.0f, 4.0f).speed(0.01f).tooltip("under water: how thick the water looks from inside (x absorption)");
-    t.field("godRays", &T::godRays).range(0.0f, 2.0f).speed(0.01f).tooltip("under water: shafts of sunlight (0 = none)");
+    t.field("deepColor", &T::deepColor).color().header("Appearance").tooltip("Color of deep water.");
+    t.field("shallowColor", &T::shallowColor).color().tooltip("Color of shallow water near the shore.");
+    t.field("absorption", &T::absorption).range(0.0f, 10.0f).speed(0.01f).label("Murkiness").unit("/m")
+        .tooltip("How quickly the color turns from shallow to deep. Higher looks murkier.");
+    t.field("refraction", &T::refraction).range(0.0f, 2.0f).speed(0.01f).tooltip("How much the bed bends when seen through the ripples. 0 turns it off.");
+    t.field("underwaterFog", &T::underwaterFog).range(0.0f, 4.0f).speed(0.01f).label("Underwater murkiness").unit("×")
+        .tooltip("How thick the water looks from inside, compared with above. 0.5 lets you see twice as far, 0 is clear.");
+    t.field("rippleStrength", &T::rippleStrength).range(0.0f, 1.0f).speed(0.005f).header("Ripples and waves").label("Wind ripple strength")
+        .tooltip("How strong the ripples made by the wind are. 0 is smooth.");
+    t.field("rippleScale", &T::rippleScale).range(0.01f, 5.0f).speed(0.01f).label("Wind ripple density").tooltip("Higher makes the wind's ripples smaller and closer together.");
+    t.field("flowStrength", &T::flowStrength).range(0.0f, 4.0f).speed(0.01f).label("Flow ripple strength")
+        .tooltip("How strong the ripples that move with the current are. 0 is smooth.");
+    t.field("flowScale", &T::flowScale).range(0.25f, 64.0f).speed(0.05f).label("Flow ripple size").unit("m")
+        .tooltip("Size of one repeat of the ripples that move with the current.");
+    t.field("waveHeight", &T::waveHeight).range(0.0f, 0.5f).speed(0.002f).unit("m")
+        .tooltip("Height of the wind's small waves near the camera, from trough to crest. Needs water tessellation.");
+    t.field("shoreFoam", &T::shoreFoam).range(0.0f, 2.0f).speed(0.01f).header("Foam")
+        .tooltip("Foam where the water meets the ground. It shows mostly in fast water. 0 turns it off.");
+    t.field("rapidsFoam", &T::rapidsFoam).range(0.0f, 4.0f).speed(0.01f).tooltip("Foam and rough water at rapids and where rivers join. 0 turns it off.");
+    t.field("caustics", &T::caustics).range(0.0f, 3.0f).speed(0.01f).header("Sunlight")
+        .tooltip("Brightness of the net of light that the waves throw on the bed. 0 turns it off.");
+    t.field("causticScale", &T::causticScale).range(0.1f, 10.0f).speed(0.01f).label("Caustic size").unit("m").tooltip("Size of one cell of the net of light.");
+    t.field("causticDispersion", &T::causticDispersion).range(0.0f, 1.0f).speed(0.01f).label("Caustic color fringes")
+        .tooltip("Rainbow edges on the lines of light. 0 keeps them white.");
+    t.field("godRays", &T::godRays).range(0.0f, 2.0f).speed(0.01f).tooltip("Strength of the shafts of sunlight seen under water. 0 turns them off.");
 }
 
 /// The TerrainWaterPaint fields, shared by River and Lake.
 template <class T> void paintFields(TypeBuilder<T>& t)
 {
-    t.field("biome", &T::biome).choices(biomeChoices).tooltip("a Terrain biome painted on the banks, out to biomeFalloff (empty = none)");
-    t.field("biomeStrength", &T::biomeStrength).range(0.0f, 1.0f).speed(0.01f);
-    t.field("biomeFalloff", &T::biomeFalloff).range(0.0f, 500.0f).speed(0.05f).tooltip("beyond the water line (m)");
-    t.field("bedBiome", &T::bedBiome).choices(biomeChoices).tooltip("a Terrain biome painted under the water (empty = none)");
-    t.field("bedBiomeStrength", &T::bedBiomeStrength).range(0.0f, 1.0f).speed(0.01f);
-    t.field("bankSubBiome", &T::bankSubBiome).choices(subBiomeChoices).tooltip("a Terrain sub-biome laid along the shore (empty = none)");
-    t.field("bankSubBiomeWidth", &T::bankSubBiomeWidth).range(0.0f, 500.0f).speed(0.05f).tooltip("either side of the water line (m)");
-    t.field("clearFoliage", &T::clearFoliage).tooltip("no foliage in the water or within shoreMargin");
-    t.field("clearGrass", &T::clearGrass).tooltip("no grass in the water (except inWater grass layers) or within shoreMargin");
-    t.field("shoreMargin", &T::shoreMargin).range(-50.0f, 100.0f).speed(0.05f).tooltip("vegetation kept this far beyond the water line (m)");
+    t.field("biome", &T::biome).choices(biomeChoices).header("Ground").label("Bank biome").tooltip("Terrain biome painted on the banks. Empty paints none.");
+    t.field("biomeStrength", &T::biomeStrength).template usableIf<T>([](const T& x) { return !x.biome.empty(); }).range(0.0f, 1.0f).speed(0.01f).label("Bank biome strength")
+        .tooltip("How much of the bank biome is painted, from 0 to 1.");
+    t.field("biomeFalloff", &T::biomeFalloff).template usableIf<T>([](const T& x) { return !x.biome.empty(); }).range(0.0f, 500.0f).speed(0.05f).label("Bank biome width").unit("m")
+        .tooltip("How far beyond the water line the bank biome reaches. It fades out over the outer half.");
+    t.field("bedBiome", &T::bedBiome).choices(biomeChoices).tooltip("Terrain biome painted under the water. Empty paints none.");
+    t.field("bedBiomeStrength", &T::bedBiomeStrength).template usableIf<T>([](const T& x) { return !x.bedBiome.empty(); }).range(0.0f, 1.0f).speed(0.01f).tooltip("How much of the bed biome is painted, from 0 to 1.");
+    t.field("bankSubBiome", &T::bankSubBiome).choices(subBiomeChoices).label("Shore sub-biome")
+        .tooltip("Sub-biome painted along the shore, such as a reed bed. Empty paints none.");
+    t.field("bankSubBiomeWidth", &T::bankSubBiomeWidth).template usableIf<T>([](const T& x) { return !x.bankSubBiome.empty(); }).range(0.0f, 500.0f).speed(0.05f).label("Shore sub-biome width").unit("m")
+        .tooltip("How far the shore sub-biome reaches to either side of the water line.");
+    t.field("clearFoliage", &T::clearFoliage).header("Vegetation").tooltip("Keeps foliage out of the water and the shore margin.");
+    t.field("clearGrass", &T::clearGrass).tooltip("Keeps grass out of the water and the shore margin, except grass that is set to grow in water.");
+    t.field("shoreMargin", &T::shoreMargin).range(-50.0f, 100.0f).speed(0.05f).unit("m")
+        .tooltip("How far beyond the water line plants are kept away. Below 0 lets them into the shallows.");
 }
 
 } // namespace
@@ -283,19 +297,24 @@ void registerWaterBodyTypes(TypeRegistry& r)
 {
     r.add<River>("River", [](TypeBuilder<River>& t) {
         t.category("World");
-        t.field("width", &River::width).range(0.0f, 2000.0f).speed(0.05f).tooltip("wet width at the water line (m), x each point's width");
-        t.field("depth", &River::depth).range(0.0f, 200.0f).speed(0.01f).tooltip("water depth at the centre (m), x each point's depth");
-        t.field("bankFalloff", &River::bankFalloff).range(0.0f, 1000.0f).speed(0.05f)
-            .tooltip("the banks blend back into the land over this, each side (m), x each point's bank");
-        t.field("bankShape", &River::bankShape).range(0.1f, 16.0f).speed(0.01f).tooltip("cross-section: 1 = V, 2 = U, 4+ = flat bed, steep sides");
-        t.field("edgeNoise", &River::edgeNoise).range(0.0f, 100.0f).speed(0.01f).tooltip("how far the shorelines wander (m), x each point's noise");
-        t.field("edgeNoiseScale", &River::edgeNoiseScale).range(0.5f, 1000.0f).speed(0.1f).tooltip("metres along the river per wiggle");
-        t.field("edgeSeed", &River::edgeSeed).tooltip("another value: another shoreline");
-        t.field("freeboard", &River::freeboard).range(0.0f, 20.0f).speed(0.01f)
-            .tooltip("banks at least this far above the water where the land beside is lower (m)");
-        t.field("flowSpeed", &River::flowSpeed).range(0.0f, 30.0f).speed(0.01f).tooltip("surface speed (m/s), x each point's speed; 0 = from depth and slope");
-        t.field("smoothing", &River::smoothing).range(0.0f, 5000.0f).speed(0.5f).tooltip("the water surface follows the ground smoothed over this (m)");
-        t.field("surfaceOffset", &River::surfaceOffset).range(-100.0f, 100.0f).speed(0.01f).tooltip("raises / lowers the computed water surface (m)");
+        t.about("A river along a spline, from source to mouth. It carves its channel into the terrain and flows downhill.");
+        t.field("width", &River::width).range(0.0f, 2000.0f).speed(0.05f).unit("m").tooltip("Width at the water line, multiplied by the width of each spline point.");
+        t.field("depth", &River::depth).range(0.0f, 200.0f).speed(0.01f).unit("m")
+            .tooltip("Depth in the middle of the river, multiplied by the depth of each spline point.");
+        t.field("flowSpeed", &River::flowSpeed).range(0.0f, 30.0f).speed(0.01f).unit("m/s")
+            .tooltip("Speed of the surface, multiplied by the speed of each spline point. 0 works it out from the depth and slope.");
+        t.field("surfaceOffset", &River::surfaceOffset).range(-100.0f, 100.0f).speed(0.01f).label("Water level offset").unit("m")
+            .tooltip("Raises or lowers the water level that is worked out from the ground.");
+        t.field("bankFalloff", &River::bankFalloff).range(0.0f, 1000.0f).speed(0.05f).header("Banks").unit("m")
+            .tooltip("Distance on each side over which the banks blend into the land, multiplied by the bank value of each spline point.");
+        t.field("bankShape", &River::bankShape).range(0.1f, 16.0f).speed(0.01f).label("Channel shape")
+            .tooltip("Cross-section of the river: 1 is a V, 2 is a U, 4 or more is a flat bed with steep sides.");
+        t.field("freeboard", &River::freeboard).range(0.0f, 20.0f).speed(0.01f).label("Minimum bank height").unit("m")
+            .tooltip("Banks are raised at least this far above the water where the land beside it is lower.");
+        t.field("edgeNoise", &River::edgeNoise).range(0.0f, 100.0f).speed(0.01f).label("Shoreline roughness").unit("m")
+            .tooltip("How far the shoreline wanders in and out, multiplied by the noise of each spline point. 0 is smooth.");
+        t.field("edgeNoiseScale", &River::edgeNoiseScale).range(0.5f, 1000.0f).speed(0.1f).label("Shoreline wiggle length").unit("m")
+            .tooltip("Length of river for each wiggle of the shoreline.");
         // Joins (set by snapping an end in the editor; shown and cleared in its spline tools).
         auto ref = [&](const char* name, ObjectRef<> River::*member) {
             t.property(
@@ -308,24 +327,36 @@ void registerWaterBodyTypes(TypeRegistry& r)
         };
         ref("joinsInto", &River::joinsInto);
         ref("branchesFrom", &River::branchesFrom);
-        paintFields(t);
         lookFields(t);
+        paintFields(t);
+        t.field("smoothing", &River::smoothing).range(0.0f, 5000.0f).speed(0.5f).header("Advanced", true).label("Level smoothing").unit("m")
+            .tooltip("Length over which bumps in the ground are evened out for the water level.");
+        t.field("edgeSeed", &River::edgeSeed).label("Shoreline seed").tooltip("Change this for a different shoreline.");
     });
     r.add<Lake>("Lake", [](TypeBuilder<Lake>& t) {
         t.category("World");
-        t.field("carve", &Lake::carve).tooltip("dig the bed; off: only fill what the terrain has below the level (the object's height)");
-        t.field("depth", &Lake::depth).range(0.0f, 500.0f).speed(0.01f).tooltip("deepest water (m)");
-        t.field("shelf", &Lake::shelf).range(0.1f, 2000.0f).speed(0.1f).tooltip("distance from the shore to full depth (m)");
-        t.field("bedNoise", &Lake::bedNoise).range(0.0f, 100.0f).speed(0.01f).tooltip("bumps on the bed (m): shallows, islands (swamps)");
-        t.field("bedNoiseScale", &Lake::bedNoiseScale).range(0.5f, 1000.0f).speed(0.1f).tooltip("size of the bumps (m)");
-        t.field("bedSeed", &Lake::bedSeed);
-        t.field("bankFalloff", &Lake::bankFalloff).range(0.0f, 1000.0f).speed(0.05f).tooltip("the banks blend into the land over this (m), x each point's bank");
-        t.field("edgeNoise", &Lake::edgeNoise).range(0.0f, 100.0f).speed(0.01f).tooltip("how far the shoreline wanders (m), x each point's noise");
-        t.field("edgeNoiseScale", &Lake::edgeNoiseScale).range(0.5f, 1000.0f).speed(0.1f).tooltip("metres of shore per wiggle");
-        t.field("edgeSeed", &Lake::edgeSeed);
-        t.field("freeboard", &Lake::freeboard).range(0.0f, 20.0f).speed(0.01f).tooltip("banks at least this far above the water (m)");
-        paintFields(t);
+        t.about("A lake, pond or swamp. Its closed spline is the shoreline and the object's height is the water level.");
+        t.field("carve", &Lake::carve).label("Dig bed")
+            .tooltip("Digs the bed into the terrain. Off: only fills what the terrain already has below the water level.");
+        t.field("depth", &Lake::depth).range(0.0f, 500.0f).speed(0.01f).unit("m").tooltip("Depth of the deepest water.");
+        t.field("shelf", &Lake::shelf).range(0.1f, 2000.0f).speed(0.1f).label("Shelf width").unit("m")
+            .tooltip("Distance from the shore to full depth. Higher makes gentler slopes.");
+        t.field("bedNoise", &Lake::bedNoise).range(0.0f, 100.0f).speed(0.01f).label("Bed roughness").unit("m")
+            .tooltip("Height of bumps on the bed. High values make shallows and islands, as in a swamp. 0 is smooth.");
+        t.field("bedNoiseScale", &Lake::bedNoiseScale).range(0.5f, 1000.0f).speed(0.1f).label("Bed bump size").unit("m")
+            .tooltip("Size of the bumps on the bed.");
+        t.field("bankFalloff", &Lake::bankFalloff).range(0.0f, 1000.0f).speed(0.05f).header("Banks").unit("m")
+            .tooltip("Distance over which the banks blend into the land, multiplied by the bank value of each spline point.");
+        t.field("freeboard", &Lake::freeboard).range(0.0f, 20.0f).speed(0.01f).label("Minimum bank height").unit("m")
+            .tooltip("Banks are raised at least this far above the water.");
+        t.field("edgeNoise", &Lake::edgeNoise).range(0.0f, 100.0f).speed(0.01f).label("Shoreline roughness").unit("m")
+            .tooltip("How far the shoreline wanders in and out, multiplied by the noise of each spline point. 0 is smooth.");
+        t.field("edgeNoiseScale", &Lake::edgeNoiseScale).range(0.5f, 1000.0f).speed(0.1f).label("Shoreline wiggle length").unit("m")
+            .tooltip("Length of shore for each wiggle.");
         lookFields(t);
+        paintFields(t);
+        t.field("bedSeed", &Lake::bedSeed).header("Advanced", true).tooltip("Change this for different bumps in the bed.");
+        t.field("edgeSeed", &Lake::edgeSeed).label("Shoreline seed").tooltip("Change this for a different shoreline.");
     });
 }
 

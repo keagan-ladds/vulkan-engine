@@ -73,7 +73,7 @@ void Editor::undo()
     m_undo.pop_back();
     applyStates(e.before);
     m_dirty = true;
-    m_status = "Undo: " + e.label;
+    m_status = "Undone: " + e.label;
     m_statusTime = 2.0f;
     m_redo.push_back(std::move(e));
 }
@@ -85,7 +85,7 @@ void Editor::redo()
     m_redo.pop_back();
     applyStates(e.after);
     m_dirty = true;
-    m_status = "Redo: " + e.label;
+    m_status = "Redone: " + e.label;
     m_statusTime = 2.0f;
     m_undo.push_back(std::move(e));
 }
@@ -133,7 +133,7 @@ void Editor::deleteObject(GameObject& object)
     if (!object.persistent) {
         // Game code may hold pointers to its own objects (and worker threads may
         // use them): deleting those could crash the game.
-        m_status = "Can't delete '" + object.name() + "': created by game code";
+        m_status = failureText("delete " + object.name(), "the game's code created it");
         m_statusTime = 3.0f;
         return;
     }

@@ -267,41 +267,64 @@ void registerFlockTypes(TypeRegistry& r)
 {
     r.add<FlockThreat>("FlockThreat", [](TypeBuilder<FlockThreat>& t) {
         t.category("World");
-        t.field("size", &FlockThreat::size).range(0.0f, 20.0f).speed(0.05f).tooltip("scales the distance it scares flocks from");
-        t.field("offset", &FlockThreat::offset).tooltip("where on the object (m, local)");
+        t.about("Something that flocks of fish or birds flee from: a player, a predator, a car.");
+        t.field("size", &FlockThreat::size).range(0.0f, 20.0f).speed(0.05f).label("Scare size").unit("×")
+            .tooltip("Multiplies the distance flocks flee from it: 2 scares them from twice as far.");
+        t.field("offset", &FlockThreat::offset).tooltip("Where on the object the threat is, in meters along its own axes.");
     });
     r.add<Flock>("Flock", [](TypeBuilder<Flock>& t) {
         t.category("World");
-        t.field("model", &Flock::model).assets(".gltf .glb").list("|;").tooltip("one animal at rest, looking down -Z (LODs, variants)");
-        t.enumField("habitat", &Flock::habitat, {"Water", "Air"}).tooltip("fish or birds");
-        t.field("count", &Flock::count).range(0, 5000);
-        t.field("scaleRange", &Flock::scaleRange).tooltip("their sizes, random between the two");
-        t.field("seed", &Flock::seed);
-        t.field("viewDistance", &Flock::viewDistance).range(1.0f, 5000.0f).speed(1.0f);
-        t.field("shadowDistance", &Flock::shadowDistance).range(0.0f, 5000.0f).speed(1.0f);
-        t.field("route", &Flock::route).choices(objectChoices<Spline>).tooltip("name of the object whose Spline they follow (a River); empty: this object's, or a circle");
-        t.field("routeFrom", &Flock::routeFrom).range(0.0f, 100000.0f).speed(0.5f).tooltip("m along the route");
-        t.field("routeTo", &Flock::routeTo).range(0.0f, 100000.0f).speed(0.5f).tooltip("m along the route; 0 = its end");
-        t.field("radius", &Flock::radius).range(0.0f, 5000.0f).speed(0.1f).tooltip("of the circle without a route (m)");
-        t.field("routeSpeed", &Flock::routeSpeed).range(0.0f, 50.0f).speed(0.01f).tooltip("m/s along the route; 0 = they stay by it");
-        t.field("spread", &Flock::spread).range(0.05f, 500.0f).speed(0.05f).tooltip("how far they roam (m)");
-        t.field("height", &Flock::height).tooltip("fish: m off the bed, under the surface; birds: lowest, highest over the route");
-        t.field("spacing", &Flock::spacing).range(0.01f, 50.0f).speed(0.01f).tooltip("m between them");
-        t.field("sight", &Flock::sight).range(0.05f, 200.0f).speed(0.05f).tooltip("m they see each other from");
-        t.field("separation", &Flock::separation).range(0.0f, 10.0f).speed(0.01f);
-        t.field("alignment", &Flock::alignment).range(0.0f, 10.0f).speed(0.01f);
-        t.field("cohesion", &Flock::cohesion).range(0.0f, 10.0f).speed(0.01f);
-        t.field("wander", &Flock::wander).range(0.0f, 10.0f).speed(0.01f);
-        t.field("cruiseSpeed", &Flock::cruiseSpeed).range(0.01f, 60.0f).speed(0.01f).tooltip("m/s");
-        t.field("burstSpeed", &Flock::burstSpeed).range(0.01f, 60.0f).speed(0.01f).tooltip("m/s when fleeing");
-        t.field("turnRate", &Flock::turnRate).range(1.0f, 1000.0f).speed(1.0f).tooltip("degrees per second");
-        t.field("fleeDistance", &Flock::fleeDistance).range(0.0f, 500.0f).speed(0.05f).tooltip("m from a FlockThreat; 0 = never");
-        t.field("calmTime", &Flock::calmTime).range(0.1f, 60.0f).speed(0.05f).tooltip("s until a scare is forgotten");
-        t.field("beatRate", &Flock::beatRate).range(0.0f, 30.0f).speed(0.05f).tooltip("tail or wing beats per second");
-        t.field("beatSize", &Flock::beatSize).range(0.0f, 2.0f).speed(0.005f).tooltip("fish: tail swing (of the length); birds: wing swing (radians)");
-        t.field("glide", &Flock::glide).range(0.0f, 1.0f).speed(0.01f).tooltip("birds: share of the time they glide");
-        t.field("wingRaise", &Flock::wingRaise).range(-1.0f, 1.0f).speed(0.005f).tooltip("birds: wings raised in a glide (radians)");
-        t.field("wing", &Flock::wing).tooltip("birds: where the wing starts and its wrist, middle to tip (0..1)");
+        t.about("A shoal of fish or a flock of birds that steers itself along a route. Scenery only: it has no collision.");
+        t.field("model", &Flock::model).assets(".gltf .glb").list("|;")
+            .tooltip("Model of one animal at rest, looking down -Z. With several, they mix in the flock.");
+        t.enumField("habitat", &Flock::habitat, {"Water", "Air"}).tooltip("Fish stay in the water, off the bed and the banks. Birds fly over the route.");
+        t.field("count", &Flock::count).range(0, 5000).tooltip("How many animals there are.");
+        t.field("scaleRange", &Flock::scaleRange).fromTo().label("Size range").unit("×")
+            .tooltip("Each animal gets a random size between these, as a multiple of the model's.");
+        t.field("route", &Flock::route).choices(objectChoices<Spline>).header("Route")
+            .tooltip("Object whose spline they follow, such as a river. Empty uses this object's own spline, or a circle around it.");
+        t.field("routeFrom", &Flock::routeFrom).range(0.0f, 100000.0f).speed(0.5f).label("Route start").unit("m")
+            .tooltip("Where on the route their stretch begins, measured along it.");
+        t.field("routeTo", &Flock::routeTo).range(0.0f, 100000.0f).speed(0.5f).label("Route end").unit("m")
+            .tooltip("Where on the route their stretch ends. They go back and forth between the two. 0 uses the whole rest of the route.");
+        t.field("radius", &Flock::radius).range(0.0f, 5000.0f).speed(0.1f).label("Circle radius").unit("m")
+            .tooltip("Size of the circle they follow when there is no route.");
+        t.field("routeSpeed", &Flock::routeSpeed).range(0.0f, 50.0f).speed(0.01f).unit("m/s")
+            .tooltip("How fast the flock moves along the route. 0 keeps it in one place.");
+        t.field("spread", &Flock::spread).range(0.05f, 500.0f).speed(0.05f).label("Roaming distance").unit("m")
+            .tooltip("How far animals stray from the flock's place on the route before they turn back.");
+        t.field("height", &Flock::height).label("Height limits").unit("m")
+            .tooltip("Fish: distance kept from the bed, then from the surface. Birds: lowest, then highest flight above the route.");
+        t.field("cruiseSpeed", &Flock::cruiseSpeed).range(0.01f, 60.0f).speed(0.01f).header("Movement").unit("m/s")
+            .tooltip("Normal speed through the water or air.");
+        t.field("turnRate", &Flock::turnRate).range(1.0f, 1000.0f).speed(1.0f).label("Turn speed").unit("°/s")
+            .tooltip("The fastest they can turn at cruise speed.");
+        t.field("beatRate", &Flock::beatRate).range(0.0f, 30.0f).speed(0.05f).label("Beat rate").unit("/s")
+            .tooltip("Tail or wing beats each second at cruise speed.");
+        t.field("beatSize", &Flock::beatSize).range(0.0f, 2.0f).speed(0.005f).label("Beat size")
+            .tooltip("Fish: how far the tail swings, as a share of the body length. Birds: how far the wings swing, in radians.");
+        t.field("glide", &Flock::glide).range(0.0f, 1.0f).speed(0.01f).label("Glide time")
+            .tooltip("Birds only: share of the time they glide instead of flapping. 0 never glides.");
+        t.field("wingRaise", &Flock::wingRaise).range(-1.0f, 1.0f).speed(0.005f).label("Wing raise").radians()
+            .tooltip("Birds only: how far the wings are raised in a glide. Below 0 they hang down.");
+        t.field("spacing", &Flock::spacing).range(0.01f, 50.0f).speed(0.01f).header("Flocking").unit("m").tooltip("Distance the animals keep from each other.");
+        t.field("sight", &Flock::sight).range(0.05f, 200.0f).speed(0.05f).label("Sight distance").unit("m")
+            .tooltip("How far away they notice their neighbors.");
+        t.field("separation", &Flock::separation).range(0.0f, 10.0f).speed(0.01f).tooltip("How strongly they keep apart. Higher makes a looser flock.");
+        t.field("alignment", &Flock::alignment).range(0.0f, 10.0f).speed(0.01f).tooltip("How strongly they turn the same way as their neighbors.");
+        t.field("cohesion", &Flock::cohesion).range(0.0f, 10.0f).speed(0.01f).tooltip("How strongly they close up. Higher makes a tighter flock.");
+        t.field("wander", &Flock::wander).range(0.0f, 10.0f).speed(0.01f).tooltip("How much each animal goes its own way.");
+        t.field("fleeDistance", &Flock::fleeDistance).range(0.0f, 500.0f).speed(0.05f).header("Fleeing").unit("m")
+            .tooltip("How near a flock threat scares them, times that threat's scare size. 0 means nothing does.");
+        t.field("burstSpeed", &Flock::burstSpeed).range(0.01f, 60.0f).speed(0.01f).label("Flee speed").unit("m/s").tooltip("Speed while they flee.");
+        t.field("calmTime", &Flock::calmTime).range(0.1f, 60.0f).speed(0.05f).label("Calm down time").unit("s").tooltip("How long until a scare is forgotten.");
+        t.field("viewDistance", &Flock::viewDistance).range(1.0f, 5000.0f).speed(1.0f).header("Shadows and distance").label("Draw distance").unit("m")
+            .tooltip("The flock is not drawn beyond this, and stops moving a little further out.");
+        t.field("shadowDistance", &Flock::shadowDistance).range(0.0f, 5000.0f).speed(1.0f).unit("m")
+            .tooltip("The animals cast no shadows beyond this distance. 0 turns their shadows off.");
+        t.field("wing", &Flock::wing).header("Advanced", true).label("Wing joints")
+            .tooltip("Birds only: where the wing leaves the body, then its wrist. 0 is the middle of the bird, 1 is the wing tip.");
+        t.field("seed", &Flock::seed).label("Random seed").tooltip("Change this for different sizes, places and habits.");
         t.onChanged([](Flock& f) { f.markDirty(); });
     });
 }

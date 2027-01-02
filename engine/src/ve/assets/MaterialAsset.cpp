@@ -101,62 +101,74 @@ void MaterialAsset::apply(StandardMaterial& mat, AssetManager& assets) const
 void registerAssetTypes(TypeRegistry& r)
 {
     r.add<MaterialAsset>("MaterialAsset", [](TypeBuilder<MaterialAsset>& t) {
+        t.title("Material").about("How a surface looks: its color, shine, bumps and textures. Shared by every model that uses it.");
         t.category("Rendering").asset({.extension = ".material", .title = "Material"});
-        t.enumField("mode", &MaterialAsset::mode, {"Opaque", "Cutout", "Transparent", "Ground"})
-            .tooltip("Cutout: alpha test + double sided; Transparent: blended, no shadows; Ground: blended onto the surface it lies on (roads, mesh decals), which it may touch; drawn with the opaque scene so water covers it");
-        t.field("vertexShader", &MaterialAsset::vertexShader).tooltip("custom shader (empty = standard.vert)");
-        t.field("fragmentShader", &MaterialAsset::fragmentShader).tooltip("custom shader with StandardMaterial's layout (empty = standard.frag)");
-        t.field("baseColor", &MaterialAsset::baseColor).color();
-        t.field("roughness", &MaterialAsset::roughness).range(0.0f, 1.0f).speed(0.01f);
-        t.field("metallic", &MaterialAsset::metallic).range(0.0f, 1.0f).speed(0.01f);
-        t.field("normalStrength", &MaterialAsset::normalStrength).range(0.0f, 4.0f).speed(0.01f);
-        t.field("alphaCutoff", &MaterialAsset::alphaCutoff).range(0.0f, 1.0f).speed(0.01f).tooltip("Cutout mode");
-        t.field("emissive", &MaterialAsset::emissive).color();
-        t.field("emissiveIntensity", &MaterialAsset::emissiveIntensity).range(0.0f, 100.0f).speed(0.05f);
-        t.field("uvScale", &MaterialAsset::uvScale);
-        t.field("vertexColorWeight", &MaterialAsset::vertexColorWeight).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("multiply albedo by the vertex colour (0 = ignore it)");
-        t.field("vertexOcclusion", &MaterialAsset::vertexOcclusion).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("the vertex colours' alpha is baked occlusion (1 = open, 0 = shut in): it dims the fill light by this much, is no longer opacity, and screen-space GI leaves the surface alone");
-        t.field("receiveDecals", &MaterialAsset::receiveDecals);
-        t.field("translucency", &MaterialAsset::translucency).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("light through thin surfaces (leaves): the front reflects albedo x (1 - t), the back lets albedo x colour x t through");
-        t.field("translucencyColor", &MaterialAsset::translucencyColor).color().tooltip("tint of the light passing through (linear)");
-        t.field("glass", &MaterialAsset::glass)
-            .tooltip("Transparent mode: alpha is how opaque the sheet's body is (tint, dust); its reflection keeps full strength, so a clear pane shows by what mirrors in it");
         const char* images = ".png .jpg .jpeg .tga";
-        t.field("albedo", &MaterialAsset::albedo).assets(images).tooltip("sRGB colour, A = opacity");
-        t.field("normal", &MaterialAsset::normal).assets(images).tooltip("tangent-space normal map (linear)");
-        t.field("metallicRoughness", &MaterialAsset::metallicRoughness).assets(images).tooltip("G = roughness, B = metallic (linear)");
-        t.field("occlusion", &MaterialAsset::occlusion).assets(images).tooltip("R = ambient occlusion (the ORM file again for a packed texture)");
-        t.field("emissiveTexture", &MaterialAsset::emissiveTexture).assets(images);
-        t.field("translucencyTexture", &MaterialAsset::translucencyTexture).assets(images).tooltip("R = where light gets through (linear)");
-        t.field("height", &MaterialAsset::height).assets(images)
-            .tooltip("parallax height map: R = 1 the surface, 0 parallaxDepth below (linear: name it *_height)");
-        t.field("parallaxDepth", &MaterialAsset::parallaxDepth).range(0.0f, 0.5f).speed(0.001f)
-            .tooltip("parallax occlusion: metres between the height map's white and black (0 = off); bricks 0.01-0.03, a pothole 0.1-0.2");
-        t.field("parallaxShadow", &MaterialAsset::parallaxShadow).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("how much the parallax relief shades itself from the sun");
-        t.field("iridescence", &MaterialAsset::iridescence).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("interference colours in a metal's reflection that shift with the angle (fish scales, beetles; 0 = off)");
-        t.field("iridescenceThickness", &MaterialAsset::iridescenceThickness).range(0.0f, 2000.0f).speed(1.0f)
-            .tooltip("the film's thickness in nm: which colours");
-        t.field("retroReflection", &MaterialAsset::retroReflection).range(0.0f, 2000.0f).speed(1.0f)
-            .tooltip("retro-reflection (road signs): peak gain, x a white matte surface, when a light is next to the eye (0 = off)");
-        t.field("retroSpread", &MaterialAsset::retroSpread).range(0.05f, 45.0f).speed(0.05f)
-            .tooltip("retro-reflection lobe width in degrees (light-to-eye angle where it is down to 1/e)");
-        t.field("retroRainbow", &MaterialAsset::retroRainbow).range(0.0f, 1.0f).speed(0.01f)
-            .tooltip("colour splitting in the retro-reflection's halo (prismatic sheeting)");
-        t.field("retroMask", &MaterialAsset::retroMask).assets(images)
-            .tooltip("retro-reflection mask: R strength (prism cells), G hue offset per cell (linear: name it *_mask)");
-        t.field("retroMaskTiling", &MaterialAsset::retroMaskTiling).range(0.001f, 1000.0f).speed(0.5f)
-            .tooltip("how many times the retro mask repeats across the UV 0..1");
+        t.enumField("mode", &MaterialAsset::mode, {"Opaque", "Cutout", "Transparent", "Ground"})
+            .tooltip("Cutout has holes where alpha is low, and two sides. Transparent is see-through and casts no shadow. Ground blends onto what it lies on, for roads.");
+        t.field("albedo", &MaterialAsset::albedo).label("Color texture").assets(images).tooltip("The image on the surface. Its alpha is opacity.");
+        t.field("baseColor", &MaterialAsset::baseColor).color()
+            .tooltip("Color of the surface. It multiplies the color texture. Alpha is opacity in Cutout and Transparent mode.");
+        t.field("alphaCutoff", &MaterialAsset::alphaCutoff).usableIf<MaterialAsset>([](const MaterialAsset& m) { return m.mode == StandardMaterial::Mode::Cutout; }).range(0.0f, 1.0f).speed(0.01f).tooltip("Parts with an alpha below this are holes. Cutout mode only.");
+        t.field("uvScale", &MaterialAsset::uvScale).label("Texture repeats").tooltip("How many times the textures repeat across the model's texture coordinates.");
+        t.field("receiveDecals", &MaterialAsset::receiveDecals).label("Show decals").tooltip("Decals such as dirt, cracks and bullet holes appear on it.");
+        t.field("roughness", &MaterialAsset::roughness).header("Surface").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("0 is smooth like a mirror, 1 is completely dull. It multiplies the map.");
+        t.field("metallic", &MaterialAsset::metallic).range(0.0f, 1.0f).speed(0.01f).tooltip("0 for anything that isn't metal, 1 for bare metal. It multiplies the map.");
+        t.field("metallicRoughness", &MaterialAsset::metallicRoughness).label("Surface map").assets(images).tooltip("Roughness in green, metallic in blue.");
+        t.field("occlusion", &MaterialAsset::occlusion).label("Occlusion map").assets(images)
+            .tooltip("Red darkens the fill light in cracks and corners. Can be the same file as the surface map.");
+        t.field("normal", &MaterialAsset::normal).header("Relief").label("Normal map").assets(images)
+            .tooltip("Adds small bumps to the lighting. End the file's name in _normal.");
+        t.field("normalStrength", &MaterialAsset::normalStrength).range(0.0f, 4.0f).speed(0.01f).tooltip("How deep the normal map's bumps look. 0 is flat, 1 is as made.");
+        t.field("height", &MaterialAsset::height).label("Height map").assets(images)
+            .tooltip("Makes the surface look carved. White is the surface, black the deepest. End the file's name in _height.");
+        t.field("parallaxDepth", &MaterialAsset::parallaxDepth).label("Relief depth").unit("m").range(0.0f, 0.5f).speed(0.001f)
+            .tooltip("How deep the height map's black looks. 0 turns it off. Bricks are 0.01 to 0.03, a pothole 0.1 to 0.2.");
+        t.field("parallaxShadow", &MaterialAsset::parallaxShadow).label("Relief shadow").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How much the height map's relief shades itself from the sun. 0 turns it off.");
+        t.field("emissive", &MaterialAsset::emissive).header("Glow").label("Color").color().tooltip("Color the surface gives off by itself. Black is no glow.");
+        t.field("emissiveIntensity", &MaterialAsset::emissiveIntensity).label("Brightness").range(0.0f, 100.0f).speed(0.05f)
+            .tooltip("Multiplies the glow color. Above 1 can give it a halo.");
+        t.field("emissiveTexture", &MaterialAsset::emissiveTexture).label("Texture").assets(images)
+            .tooltip("Where the surface glows, and in which color. It is multiplied by the glow color.");
+        t.field("translucency", &MaterialAsset::translucency).header("Translucency").label("Strength").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How much light shines through from behind, for thin things such as leaves, paper and cloth. 0 turns it off.");
+        t.field("translucencyColor", &MaterialAsset::translucencyColor).label("Tint").color()
+            .tooltip("Multiplies the color of the light that shines through. White keeps the surface's own color.");
+        t.field("translucencyTexture", &MaterialAsset::translucencyTexture).label("Map").assets(images)
+            .tooltip("Red is where light shines through: white for thin leaf, black for stems. End the file's name in _mask.");
+        t.field("glass", &MaterialAsset::glass)
+            .tooltip("Transparent mode: keeps reflections at full strength however clear the surface is. For windows and bottles.");
+        t.field("vertexColorWeight", &MaterialAsset::vertexColorWeight).header("Vertex colors").label("Color strength").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How much the colors painted on the model tint the surface. 0 ignores them.");
+        t.field("vertexOcclusion", &MaterialAsset::vertexOcclusion).label("Occlusion strength").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("How much the alpha painted on the model darkens the fill light, for the inside of plants. Above 0, that alpha is no longer opacity.");
+        t.field("iridescence", &MaterialAsset::iridescence).header("Iridescence", true).label("Strength").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("Colors on metal that shift with the angle, as on beetles and fish scales. 0 turns it off.");
+        t.field("iridescenceThickness", &MaterialAsset::iridescenceThickness).label("Film thickness").unit("nm").range(0.0f, 2000.0f).speed(1.0f)
+            .tooltip("Decides which colors appear: 150 is bluish, 250 golden, 400 green and pink.");
+        t.field("retroReflection", &MaterialAsset::retroReflection).header("Road sign reflection", true).label("Strength").range(0.0f, 2000.0f).speed(1.0f)
+            .tooltip("Sends light straight back to where it came from, as road signs do. 100 is a hundred times as bright as a white wall. Signs are 50 to 1000. 0 turns it off.");
+        t.field("retroSpread", &MaterialAsset::retroSpread).label("Spread").unit("°").range(0.05f, 45.0f).speed(0.05f)
+            .tooltip("How far from the light the viewer can be and still see it shine. Signs are 0.5 to 2, worn tape more.");
+        t.field("retroRainbow", &MaterialAsset::retroRainbow).label("Rainbow").range(0.0f, 1.0f).speed(0.01f)
+            .tooltip("Splits the edge of the reflection into colors, as prismatic signs do. 0 turns it off.");
+        t.field("retroMask", &MaterialAsset::retroMask).label("Pattern mask").assets(images)
+            .tooltip("Red is the strength of the reflection, green shifts the rainbow's color in each cell. End the file's name in _mask.");
+        t.field("retroMaskTiling", &MaterialAsset::retroMaskTiling).label("Pattern repeats").range(0.001f, 1000.0f).speed(0.5f)
+            .tooltip("How many times the pattern mask repeats for each repeat of the other textures.");
+        t.field("vertexShader", &MaterialAsset::vertexShader).header("Advanced", true).tooltip("Your own vertex shader. Empty uses the engine's standard.vert.");
+        t.field("fragmentShader", &MaterialAsset::fragmentShader)
+            .tooltip("Your own fragment shader, with the same inputs as the engine's standard.frag. Empty uses that one.");
         t.property("textures", FieldKind::Json, [](const MaterialAsset& m) { return m.textures; },
                    [](MaterialAsset& m, const Json& j) { m.textures = j.is_array() ? j : Json::array(); })
-            .tooltip(R"(custom shaders: [{"slot": 5, "path": "textures/x.png"}], slots 5-13)");
+            .label("Extra textures")
+            .tooltip(R"(For your own shader, slots 5 to 12: [{"slot": 5, "path": "textures/x.png"}])");
         t.property("params", FieldKind::Json, [](const MaterialAsset& m) { return m.params; },
                    [](MaterialAsset& m, const Json& j) { m.params = j.is_array() ? j : Json::array(); })
-            .tooltip(R"(custom shaders: [{"slot": 4, "value": [1, 0, 0, 0]}], slots 4-10)");
+            .label("Extra values")
+            .tooltip(R"(For your own shader, slots 4 to 10: [{"slot": 4, "value": [1, 0, 0, 0]}])");
     });
 }
 

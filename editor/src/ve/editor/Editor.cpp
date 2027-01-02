@@ -117,7 +117,7 @@ void Editor::setMode(Mode mode)
         m_playSnapshot = Json();
         m_playStreamer = Json();
         m_engine->time().timeScale = m_playTimeScale; // (stopped in a pause menu)
-        m_status = "Stopped: scene restored";
+        m_status = "Stopped. The scene is as it was before.";
         m_statusTime = 3.0f;
     }
     if (mode == Mode::Play) {
@@ -181,7 +181,7 @@ void Editor::updatePlayCamera()
     // A game makes its camera once it plays (its player's), and may be without one for a while.
     const bool keep = !gameCamera();
     if (cam->activeSelf() != keep) cam->setActive(keep);
-    if (keep && m_playFrames == 60) showStatus("The scene has no active Camera: showing it from the editor's");
+    if (keep && m_playFrames == 60) showStatus("The scene has no active camera, so the editor's view is shown.");
 }
 
 // -----------------------------------------------------------------------------
@@ -208,7 +208,7 @@ void Editor::beginFrame(float dt)
     // Prefab files written by something else (the world builder): once a second, but not in the middle of a drag.
     if ((m_prefabCheckAge += dt) > 1.0f && !in.mouseDown(MouseButton::Left)) {
         m_prefabCheckAge = 0.0f;
-        if (const size_t n = prefab::reloadChanged(m_engine->scene())) showStatus("A prefab changed on disk: " + std::to_string(n) + " instance(s) rebuilt");
+        if (const size_t n = prefab::reloadChanged(m_engine->scene())) showStatus("A prefab file changed. Updated " + counted(n, "instance") + ".");
     }
 
     updateCamera(dt);
@@ -307,7 +307,7 @@ bool Editor::saveScene(const std::filesystem::path& path)
     // A big world: its streamed objects go to their sectors' files (the ones that changed). Those come
     // first: the scene file leaves the objects out, so it may only be written once they are safe.
     const std::string to = path.generic_string();
-    std::string sectors;
+    std::string message = "Saved " + to, error;
     bool ok = true, damaged = false;
     if (auto* w = WorldStreamer::find(m_engine->scene())) {
         const std::string folder = w->sectorFolder;
@@ -315,15 +315,14 @@ bool Editor::saveScene(const std::filesystem::path& path)
         // Another file ("Save scene as"): with a folder of its own, or both scenes would write to one.
         const bool moved = w->usesSectorFiles() && !m_scenePath.empty() && to != m_scenePath;
         if (moved) behind = w->setSectorFolder(WorldStreamer::freeSectorFolder(to));
-        std::string error;
         const int n = w->writeSectorFiles(&error);
         ok = n >= 0;
         if (moved && ok) renameSectorFolder(w->id(), folder, w->sectorFolder);
         if (moved && !ok) w->setSectorFolder(folder);
-        if (!behind.empty()) sectors = ", without the objects of " + std::to_string(behind.size()) + " damaged sector file(s): " + behind[0];
-        else if (const auto bad = w->damagedSectorFiles(); ok && !bad.empty()) sectors = ". " + std::to_string(bad.size()) + " damaged sector file(s) left as they are: " + bad[0];
-        else if (!ok) sectors = " (" + error + ")";
-        else if (w->usesSectorFiles()) sectors = " (" + std::to_string(n) + " sector file(s) written)";
+        const auto listed = [](const std::vector<std::string>& files) { return (files.size() == 1 ? ": " : ", such as ") + files[0]; };
+        if (!behind.empty()) message += " without the objects of " + counted(behind.size(), "damaged sector file") + listed(behind);
+        else if (const auto bad = w->damagedSectorFiles(); ok && !bad.empty()) message += ", but not " + counted(bad.size(), "damaged sector file") + listed(bad);
+        else if (ok && n > 0) message += " and " + counted(size_t(n), "sector file");
         damaged = !ok || !behind.empty() || !w->damagedSectorFiles().empty();
     }
     ok = ok && SceneSerializer::save(m_engine->scene(), path);
@@ -331,7 +330,8 @@ bool Editor::saveScene(const std::filesystem::path& path)
         m_scenePath = to;
         m_dirty = false;
     }
-    showStatus((ok ? "Saved " : "Save failed: ") + to + sectors, damaged ? 10.0f : 3.0f);
+    if (!ok) message = failureText("save " + to, error.empty() ? "the file can't be written" : error);
+    showStatus(message, damaged ? 10.0f : 3.0f);
     return ok;
 }
 
@@ -347,7 +347,7 @@ void Editor::openScene(const std::filesystem::path& path)
         // (or be saved over with an empty one).
         const std::optional<Json> json = SceneSerializer::read(path);
         if (!json) {
-            showStatus("Can't open " + path.generic_string() + " (see the log)", 6.0f);
+            showStatus(failureText("open " + path.generic_string(), m_engine->assets().exists(path) ? "the file is damaged or can't be read" : "the file doesn't exist"), 6.0f);
             return;
         }
         select(nullptr);
@@ -462,7 +462,7 @@ void Editor::confirmUnsaved(std::function<void()> then, bool everything)
     }
     if (m_host.askUnsaved && (m_dirty || !documents.empty() || !files.empty())) {
         std::vector<std::string> what;
-        if (m_dirty) what.push_back(m_scenePath.empty() ? "the new scene" : m_scenePath);
+        if (m_dirty) what.push_back(m_scenePath.empty() ? "New scene" : m_scenePath);
         for (const EditorDocument* d : documents) what.push_back(d->title);
         what.insert(what.end(), files.begin(), files.end());
         const EditorHost::Unsaved answer = m_host.askUnsaved(what);
@@ -481,10 +481,17 @@ void Editor::confirmUnsaved(std::function<void()> then, bool everything)
     then();
 }
 
+std::string failureText(const std::string& what, const std::string& reason)
+{
+    std::string text = "Couldn't " + what + (reason.empty() ? "" : ": " + reason);
+    if (!text.ends_with('.')) text += '.';
+    return text;
+}
+
 void Editor::updateTitle()
 {
     if (!m_standalone) return;
-    const std::string title = (m_scenePath.empty() ? std::string("(unsaved scene)") : m_scenePath) + (m_dirty ? "*" : "") + " - " + m_host.title;
+    const std::string title = (m_scenePath.empty() ? std::string("New scene") : m_scenePath) + (m_dirty ? "*" : "") + " - " + m_host.title;
     if (title == m_title) return;
     m_title = title;
     m_engine->window().setTitle(title);

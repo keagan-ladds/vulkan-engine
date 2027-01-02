@@ -139,6 +139,11 @@ struct EditorDocument {
     std::function<bool()> save;    ///< Saves them; false = it couldn't.
 };
 
+/// What the editor says when something failed: "Couldn't save scenes/main.json: the file can't be written."
+/// @param what what it tried, after "Couldn't" ("save scenes/main.json")
+/// @param reason why it failed, without a capital; "" = not known
+std::string failureText(const std::string& what, const std::string& reason = {});
+
 /// The scene editor's working part: selection, the gizmo and tools in the view, undo / redo, scene
 /// files, the list of assets (docs/05-editor.md). Editor::install().
 class Editor : public EditorHook {
@@ -307,7 +312,7 @@ public:
     /// The same with a biome, which then lies there over the land's own.
     /// @param biome its name
     GameObject* createBiomeArea(const std::string& biome);
-    /// What the picture of EditorTools::spread shows or waits for ("12.5% of the part shown"); "" without one.
+    /// What the picture of EditorTools::spread shows or waits for ("Covers 12.5% of the area shown"); "" without one.
     const std::string& spreadStatus() const { return m_spreadStatus; }
 
     // --- Terrain maps (TerrainMaps.hpp) -------------------------------------------------
@@ -715,10 +720,12 @@ private:
     std::shared_ptr<Mesh> m_probeBallMesh;
     std::shared_ptr<Material> m_probeBallMaterial;
     /// Viewport icons, kept between frames to reuse their memory.
+    /// What stands for an object without a shape in the view.
+    enum class Marker { Light, Sun, Ambient, Probe, Zone, Sound, Camera, Decal, Empty };
     struct IconCandidate {
         GameObject* object;
         int rank; ///< lower wins when an object has several
-        const char* letter;
+        Marker marker;
         uint32_t color;
     };
     struct Icon {
