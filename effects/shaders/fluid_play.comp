@@ -1,0 +1,31 @@
+#version 460
+// A recorded volume (vfx::VolumePool). A recording is one 3D texture of many
+// moments side by side, in two channels: smoke and unburnt fuel, and heat, both
+// as square roots.
+//   mode 0  records a moment      src = matter, -, its tile (x | y << 8 | z << 16)
+//   mode 1  plays one             src = the recording, tile, next tile; amount = how far between them.
+//                                 src.w = a third tile that fades in by pc.dt (the seam of one that repeats; VE_INVALID = none)
+#include "fluid.glsl"
+
+const vec2 kMost = vec2(4.0, 1.6);
+
+ivec3 tile(uint t) { return ivec3(int(t & 255u), int((t >> 8u) & 255u), int(t >> 16u)) * fluidCells(); }
+vec2 recorded(uint t, ivec3 c)
+{
+    vec2 v = texelFetch(veTextures3D[pc.src.x], tile(t) + c, 0).xy;
+    return v * v * kMost;
+}
+
+void main()
+{
+    ivec3 c = ivec3(gl_GlobalInvocationID);
+    if (fluidOutside(c)) return;
+    if (pc.mode == 0u) {
+        vec4 m = fluidFetch(pc.src.x, c);
+        imageStore(veStorage3D[pc.dst], tile(pc.src.z) + c, vec4(sqrt(clamp(vec2(m.x + min(m.z, 0.6), m.y) / kMost, 0.0, 1.0)), 0.0, 0.0));
+        return;
+    }
+    vec2 v = mix(recorded(pc.src.y, c), recorded(pc.src.z, c), pc.amount);
+    if (pc.src.w != VE_INVALID) v = mix(v, recorded(pc.src.w, c), pc.dt);
+    imageStore(veStorage3D[pc.dst], c, vec4(v * step(vec2(2e-3), v), 0.0, 0.0));
+}

@@ -65,6 +65,7 @@ DecalSystem::Handle DecalSystem::spawn(const Decal& decal, const glm::mat4& worl
     e.spawnTime = m_time;
     e.lifetime = std::max(lifetime, 0.0f);
     e.fadeOut = std::max(fadeOut, 0.0f);
+    e.parent = 0;
     e.serial = ++m_serial;
     return e.serial;
 }
@@ -89,6 +90,19 @@ void DecalSystem::remove(Handle handle)
 void DecalSystem::setTransform(Handle handle, const glm::mat4& world)
 {
     if (Entry* e = find(handle)) e->world = world;
+}
+
+void DecalSystem::setLook(Handle handle, const Decal& decal)
+{
+    if (Entry* e = find(handle)) e->decal = decal;
+}
+
+void DecalSystem::follow(Handle handle, uint64_t object, const glm::mat4& objectWorld)
+{
+    Entry* e = find(handle);
+    if (!e) return;
+    e->parent = object;
+    e->local = glm::inverse(objectWorld) * e->world;
 }
 
 void DecalSystem::clear()
@@ -123,10 +137,18 @@ float DecalSystem::lifeFade(const Entry& e, float time)
     return e.fadeOut > 0.0f ? std::max(0.0f, 1.0f - over / e.fadeOut) : 0.0f;
 }
 
-void DecalSystem::update(float time)
+void DecalSystem::update(float time, const FindObject& find)
 {
     m_time = time;
     for (Entry& e : m_entries) {
+        if (e.serial != 0 && e.parent != 0) {
+            if (const glm::mat4* object = find(e.parent)) {
+                e.world = *object * e.local;
+            } else {
+                e = Entry{};
+                --m_live;
+            }
+        }
         if (e.serial == 0 || e.lifetime <= 0.0f) continue;
         if (time - e.spawnTime >= e.lifetime + e.fadeOut) {
             e = Entry{};

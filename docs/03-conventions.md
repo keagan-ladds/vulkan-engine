@@ -731,8 +731,8 @@ ctx.fullscreen({{r.sceneColor()}}, m_apply, ApplyPush{graph().sampled(m_half)});
 ### Global shader parameters
 
 `renderer.setGlobalParam(i, vec4)` appears as `frame.globalParams[i]` in every
-shader. Slots 0–3 are used by `ve_effects` (wind, weather, sun, sun colour;
-see `vfx.glsl`). Games should use 4–7.
+shader. There are 16. Slots 0–9 are used by `ve_effects` (wind, weather, sun, ripples, wakes;
+see `vfx.glsl`). Games should use 10–15.
 
 ### A kind of asset of your own: items, weapons, recipes
 
@@ -968,6 +968,16 @@ meanwhile): split big work into several steps, or do it on the job pool and
 report it with a load task. Objects spawned while loading start a few per
 frame (a time budget), so a heavy `start()` delays only itself.
 
+### Effects: sparks, splashes, hits
+
+```cpp
+#include <vfx/EffectPlayer.hpp>
+vfx::play("effects/bullet_hit.effect", hit->point, {.direction = hit->normal});
+```
+
+The files are made in the editor; layers and modules of your own are classes you register:
+[31-effect-files.md](31-effect-files.md).
+
 ### Fire (campfires, torches)
 
 ```cpp
@@ -983,11 +993,11 @@ Smoke and sparks are `ParticleEmitter`s on top (see the sandbox's
 `Campfire`). An emitter can also stand in a scene file as a component: every
 number of `ParticleSettings` is a field, `"sprite": "Smoke"` draws noisy puffs,
 and `"prewarm": 30` starts it as if it had been running for 30 s, so smoke
-already stands over a chimney when the level begins (its `texture` and `blend`
-are set from code). `temperature` < 1 gives a lazier, redder fire; more `layers`
-gives a fuller one. `haze` (0 = off) sets the heat shimmer above the flames;
-the sandbox uses 1 for the campfire and 0.6 for torches. Everything is
-editable in the editor's inspector.
+already stands over a chimney when the level begins. `temperature` < 1 gives a
+lazier, redder fire; more `layers` gives a fuller one. `haze` (0 = off) sets the
+heat shimmer above the flames; the sandbox uses 1 for the campfire and 0.6 for
+torches. Everything is editable in the editor's inspector. For more than that,
+**Turn into an effect file** there and go on in the effect editor.
 
 ### Animated characters (skinned glTF)
 

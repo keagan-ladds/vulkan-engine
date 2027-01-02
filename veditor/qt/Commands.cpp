@@ -291,6 +291,7 @@ void addBuiltins(Shell& shell)
     addHierarchy(shell);
     addInspector(shell);
     addAssetEditor(shell);
+    addEffects(shell);
     addTools(shell);
     addSettings(shell);
     addWorldBuilder(shell);

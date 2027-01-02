@@ -200,4 +200,18 @@ vec3 veIndoorAmbient(vec3 P, vec3 N, vec3 outdoors)
     return mix(ambient, light, held);
 }
 
+// The height (world y) of the highest thing in `p`'s column, from the
+// top-down depth map (`view` and `layer` as veSkyVisibility has them): the
+// ground in the open, a roof or a crown where there is one. `otherwise` where
+// the map holds nothing or does not reach (within half a metre of its edge).
+float veTopHeight(mat4 view, float layer, vec3 p, float otherwise)
+{
+    vec2 centre = abs(p.xz - frame.cameraPosition.xz);
+    if (frame.skyVisibility.x <= 0.0 || max(centre.x, centre.y) > frame.skyVisibility.y - 0.5) return otherwise;
+    vec4 sp = view * vec4(p, 1.0);
+    float depth = textureLod(veDirShadowDepth, vec3(sp.xy * 0.5 + 0.5, layer), 0.0).r;
+    // The map looks straight down, so its depth falls evenly with height: by view[1][2] a metre.
+    return depth < 0.9999 ? p.y + (depth - sp.z) / view[1][2] : otherwise;
+}
+
 #endif // VE_INDOORS_GLSL

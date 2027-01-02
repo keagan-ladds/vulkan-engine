@@ -33,6 +33,13 @@ enum class UpscaleQuality : uint8_t {
     Performance,      ///< 0.5x per axis.
     UltraPerformance, ///< about 0.33x per axis.
 };
+/// How much effects may cost (RendererSettings::effectsQuality).
+enum class EffectsQuality : uint8_t {
+    Low,    ///< About 1.5 ms of GPU time a frame at most. Smoke comes from recordings only.
+    Medium, ///< 2.5 ms.
+    High,   ///< 4 ms.
+    Ultra,  ///< 8 ms, and smoke is looked through in finer steps.
+};
 /// How far the CPU may run ahead of the GPU (RendererSettings::lowLatency).
 enum class LowLatency : uint8_t {
     Off,   ///< Frames queue up: the highest frame rate, the most input delay.
@@ -279,6 +286,10 @@ struct RendererSettings {
     /// wants 50 rendered frames a second or more. Works with any upscaler, or none.
     /// Not while loading or in photos. Env VE_FRAME_GENERATION=0..5.
     uint32_t frameGeneration = 0;
+    /// Smoke, fire and particles of effects: how fine they are and how much GPU time they
+    /// may take. When there is more going on than that, the smallest give way first
+    /// (vfx::EffectBudgetPass). Env VE_EFFECTS_QUALITY=0..3.
+    EffectsQuality effectsQuality = EffectsQuality::High;
     /// Keeps the delay from input to picture short. Env VE_LOW_LATENCY=0|1|2.
     LowLatency lowLatency = LowLatency::Off;
     // --- High dynamic range (HDR displays) ---

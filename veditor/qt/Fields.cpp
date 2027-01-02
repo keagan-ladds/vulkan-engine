@@ -1,6 +1,7 @@
 #include "Fields.hpp"
 
 #include "AssetDrag.hpp"
+#include "CurveFields.hpp"
 #include "Picker.hpp"
 #include "Shell.hpp"
 #include "Theme.hpp"
@@ -178,15 +179,16 @@ private:
 
 class VectorField : public FieldWidget {
 public:
-    VectorField(int size, float speed, float min, float max)
+    VectorField(int size, float speed, float min, float max, bool fromTo = false)
     {
         static const char* names[] = {"X", "Y", "Z", "W"};
         auto* layout = rowLayout(this);
         for (int i = 0; i < size; ++i) {
-            auto* tag = new QLabel(names[i]);
-            tag->setObjectName(QString("axis") + names[i]);
+            auto* tag = new QLabel(!fromTo ? names[i] : i == 0 ? "from" : "to");
+            tag->setObjectName(fromTo ? QString("rangeEnd") : QString("axis") + names[i]);
             tag->setAlignment(Qt::AlignCenter);
-            tag->setFixedWidth(16);
+            if (fromTo) tag->setContentsMargins(4, 0, 4, 0);
+            else tag->setFixedWidth(16);
             auto* box = new NumberBox(speed);
             box->setObjectName("axisValue");
             if (max > min) box->setRange(min, max);
@@ -1008,7 +1010,7 @@ FieldWidget* makeFieldWidget(Shell& shell, const FieldInfo& f)
     case FieldKind::Bool: return new BoolField;
     case FieldKind::Int:
     case FieldKind::Float: return new NumberField(f);
-    case FieldKind::Vec2: return new VectorField(2, f.speed, f.min, f.max);
+    case FieldKind::Vec2: return new VectorField(2, f.speed, f.min, f.max, f.fromTo);
     case FieldKind::Vec3: return new VectorField(3, f.speed, f.min, f.max);
     case FieldKind::Vec4: return new VectorField(4, f.speed, f.min, f.max);
     case FieldKind::Color3: return new ColorField(false);
@@ -1019,6 +1021,8 @@ FieldWidget* makeFieldWidget(Shell& shell, const FieldInfo& f)
         if (f.choices) return new ChoiceField(shell, f);
         return new TextField(shell, f);
     case FieldKind::Enum: return new EnumField(f);
+    case FieldKind::Curve: return makeCurveWidget(f);
+    case FieldKind::Gradient: return makeGradientWidget();
     case FieldKind::Json: return new JsonField;
     }
     return new JsonField;

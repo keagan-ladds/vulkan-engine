@@ -50,6 +50,8 @@ class Env:
         with open(log, "w") as f:
             code = subprocess.run([str(self.exe), *map(str, args)], env=e, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=self.exe.parent).returncode
         text = log.read_text(errors="replace")
+        if code not in (0, 1):  # (it died: 0xc0000005 = access violation, 0xc0000409 = corruption noticed)
+            print(f"  {name}: ended with exit code {code & 0xffffffff:#x}", flush=True)
         for line in text.splitlines():
             if line.startswith("[veditor]") or "Fatal" in line or "Validation Error" in line:
                 print(f"  {name}: {line}", flush=True)
@@ -255,7 +257,16 @@ def check_panels(env):
     expect("the panels show and change the project", code == 0, text[-1500:])
 
 
-CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub, "panels": check_panels}
+def check_effects(env):
+    """The effect editor: make one, edit it, undo, save, open it again, place it; a project's own layers and modules."""
+    folder = with_code(env, "effects", "EffectKinds.cpp")
+    shutil.copy(ROOT / "veditor/testdata/project_lift.comp", folder / "shaders/project_lift.comp")
+    code, text = env.run("effects", folder, VEDITOR_AUTOTEST="effects")
+    expect("effects are made and edited", code == 0, text[-1500:])
+    expect("with their shaders", "can't be used" not in text, text[-1500:])
+
+
+CHECKS = {"edit": check_edit, "settings": check_settings, "hub": check_hub, "panels": check_panels, "effects": check_effects}
 NEEDS_CODE = {"code": check_code, "faults": check_faults, "play": check_play, "project": check_project, "package": check_package}  # (an MSVC build: ve.dll)
 CHECKS |= NEEDS_CODE
 

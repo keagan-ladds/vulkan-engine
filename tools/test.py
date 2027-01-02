@@ -53,11 +53,27 @@ RULES = [
     ("engine/src/ve/gfx/*", ["render.*"]),
     ("engine/shaders/*creature*", ["render.creatures"]),
     ("engine/shaders/*", ["render.*"]),
-    ("effects/src/vfx/Particles.*", ["render.smoke*", "world.scene_emitter"]),
-    ("effects/src/vfx/FluidVolume.*", ["render.fireball"]),
-    ("effects/shaders/*fluid*", ["render.fireball"]),
-    ("effects/shaders/volume_*", ["render.fireball"]),
-    ("effects/src/vfx/Vfx.cpp", ["render.*", "world.scene_emitter"]),
+    ("effects/src/vfx/Particles.*", ["render.smoke*", "world.scene_emitter", "render.effects_in_view", "effects.rain_roof"]),
+    ("effects/src/vfx/Fire.*", ["render.smoke*", "render.effects_in_view"]),
+    ("effects/src/vfx/EffectBudget.*", ["effects.budget"]),
+    ("effects/src/vfx/EffectVolumes.*", ["effects.volume*"]),
+    ("effects/shaders/*fluid*", ["effects.volume*"]),
+    ("effects/shaders/volume_*", ["effects.volume*"]),
+    ("effects/src/vfx/EffectLayer*", ["effects.*", "audio.effect_sound"]),
+    ("effects/src/vfx/EffectPieces.*", ["effects.debris", "effects.trail", "effects.moments"]),
+    ("effects/src/vfx/EffectPlayer.*", ["effects.*", "net.session"]),
+    ("effects/shaders/include/effect_volumes.glsl", ["effects.volume*"]),
+    ("effects/src/vfx/Area.*", ["effects.area*"]),
+    ("engine/shaders/include/ve_ground.glsl", ["effects.area_ground"]),
+    ("effects/src/vfx/Wake.*", ["effects.wake", "effects.boat"]),
+    ("effects/shaders/water_wake.*", ["effects.wake", "effects.boat"]),
+    ("effects/shaders/include/vfx_wake.glsl", ["effects.wake", "effects.boat"]),
+    ("effects/src/vfx/Effect*", ["effects.*"]),  # effect files (docs/31-effect-files.md)
+    ("effects/shaders/*effect_*", ["effects.*"]),
+    ("effects/examples/*", []),  # (tools/test_editor.py makes a copy of one)
+    ("testbed/shaders/testbed_effect_*", ["effects.own_kinds"]),
+    ("testbed/assets/effects/*", ["effects.playing"]),
+    ("effects/src/vfx/Vfx.*", ["render.*", "effects.*", "world.scene_emitter"]),
     ("effects/*", ["render.*"]),
     ("engine/src/ve/world/Flock*", ["world.flock*", "render.creatures", "render.moving_instances"]),
     ("engine/src/ve/world/Grass.*", ["render.grass*"]),
@@ -89,7 +105,7 @@ RULES = [
     ("veditor/*", ["project.*", "editor.*"]),
 ]
 # A change here also runs tools/test_editor.py (the standalone editor on real projects).
-EDITOR_PATHS = ["veditor/*", "editor/*", "tools/test_editor.py", "engine/src/ve/app/Game*", "engine/src/ve/core/Fault.*", "engine/src/ve/core/Process.*"]
+EDITOR_PATHS = ["veditor/*", "editor/*", "effects/examples/*", "tools/test_editor.py", "engine/src/ve/app/Game*", "engine/src/ve/core/Fault.*", "engine/src/ve/core/Process.*"]
 
 
 def git(*args):

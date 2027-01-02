@@ -1,0 +1,7 @@
+#version 460
+// A game's own module for effect files (effects.own_kinds): carries particles straight up.
+#extension GL_GOOGLE_include_directive : require
+#define VFX_MODULE_PARAMS vec4 lift; // x = speed (m/s)
+#include "effect_module.glsl"
+
+void module(inout VfxSprite p, VfxSprites e, float dt) { p.velocity = vec3(0.0, module_.lift.x, 0.0); }

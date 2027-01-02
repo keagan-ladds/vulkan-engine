@@ -3,6 +3,7 @@
 // far level takes over, so the switch doesn't show.
 // Needs ve_lighting.glsl and vfx.glsl first.
 // Material: params[0] deep colour, params[1] shallow colour, textures[0] sky LUT.
+#include "vfx_wake.glsl"
 
 // The far look at `pos` (seen along V): body colour lit, the sky reflected
 // with a fresnel term, a soft sun glint. `alpha` is how opaque it is.
@@ -72,7 +73,7 @@ vec3 vfxWaterUndersideRGB(vec3 N, vec3 V, out float glint)
 // slope (dh/dx, dh/dz), z = foam 0..1 (bubbles on the surface), w = froth
 // 0..1.5 (the white water of a fresh splash). The finest cascade holding the point,
 // blended into the next one over the outer 10 % of each window (and into
-// nothing at the outermost one's edge). 0 where nothing is simulated.
+// nothing at the outermost one's edge), and the wakes of hulls (vfx_wake.glsl).
 vec4 vfxWaterSim(vec2 p)
 {
     int count = int(VFX_WATER_SIM.y + 0.5);
@@ -95,7 +96,8 @@ vec4 vfxWaterSim(vec2 p)
         vec4 s = vec4((hr - hl) / (2.0 * texel), (hu - hd) / (2.0 * texel), c.b, c.a);
         acc = mix(acc, s, smoothstep(0.0, 0.1, edge));
     }
-    return acc;
+    vec4 wake = vfxWake(p); // (what hulls left behind them)
+    return vec4(acc.xy + wake.xy, max(acc.z, wake.z), max(acc.w, wake.w));
 }
 
 // Caustics: the net of bright lines sunlight focused by the waves draws on

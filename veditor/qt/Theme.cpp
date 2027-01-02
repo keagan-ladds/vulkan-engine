@@ -93,6 +93,7 @@ QHeaderView::section { background: #242424; color: #8a8a8a; border: none; paddin
 #sectionTitle { font-weight: 600; text-align: left; border: none; background: transparent; padding: 6px 4px; }
 #fieldGroup { color: #8a8a8a; font-weight: 600; padding-top: 6px; }
 #dim { color: #8a8a8a; }
+#rangeEnd { border-top-left-radius: 4px; border-bottom-left-radius: 4px; background: #3a3a3a; color: #b0b0b0; }
 #axisX, #axisY, #axisZ, #axisW { border-top-left-radius: 4px; border-bottom-left-radius: 4px; color: white; font-weight: 600; }
 #axisX { background: #a8363d; } #axisY { background: #4c8a35; } #axisZ { background: #2d62ad; } #axisW { background: #666666; }
 #axisValue { border-top-left-radius: 0; border-bottom-left-radius: 0; }
@@ -124,6 +125,7 @@ QIcon icon(const QString& name, const QColor& color)
     static const QHash<QString, QString> shapes{
         {"play", R"(<path d="M7 4l13 8-13 8z" fill="COLOR"/>)"},
         {"playWindow", R"(<path d="M3 4h18v16H3zM3 8h18"/><path d="M10 10.5l5 3.5-5 3.5z" fill="COLOR"/>)"},
+        {"pause", R"(<rect x="6" y="5" width="4" height="14" fill="COLOR"/><rect x="14" y="5" width="4" height="14" fill="COLOR"/>)"},
         {"stop", R"(<rect x="5" y="5" width="14" height="14" rx="2" fill="COLOR"/>)"},
         {"save", R"(<path d="M4 4h13l3 3v13H4zM8 4v5h8V4M8 20v-7h8v7"/>)"},
         {"undo", R"(<path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/>)"},

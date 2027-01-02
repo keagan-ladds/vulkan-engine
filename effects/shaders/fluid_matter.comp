@@ -9,11 +9,12 @@
 void main()
 {
     ivec3 c = ivec3(gl_GlobalInvocationID);
-    if (any(greaterThanEqual(c, ivec3(pc.cells)))) return;
+    if (fluidOutside(c)) return;
+    VfxFluid f = fluid;
     vec4 m = vec4(0.0);
     if ((pc.flags & FLUID_RESET) == 0u) {
         vec3 uvw = fluidUvw(c);
-        vec3 move = fluidFetch(pc.src.x, c).xyz * pc.dt / (pc.cell * float(pc.cells));
+        vec3 move = (fluidFetch(pc.src.x, c).xyz * pc.dt - f.shift.xyz) / (pc.cell * vec3(fluidCells()));
         vec3 from = uvw - move;
         if (pc.mode == 0u) {
             m = fluidRead(pc.src.y, from) * fluidInside(from);
@@ -22,7 +23,7 @@ void main()
             vec3 to = uvw + move;
             vec4 corrected = m + 0.5 * (fluidFetch(pc.src.y, c) - fluidRead(pc.src.z, to));
             // Within what it was carried from, or it rings.
-            ivec3 b = ivec3(floor(from * float(pc.cells) - 0.5));
+            ivec3 b = ivec3(floor(from * vec3(fluidCells()) - 0.5));
             vec4 lo = vec4(1e9), hi = vec4(-1e9);
             for (int i = 0; i < 8; ++i) {
                 vec4 s = fluidFetch(pc.src.y, b + ivec3(i & 1, (i >> 1) & 1, i >> 2));
@@ -33,29 +34,31 @@ void main()
         }
     }
     if (pc.mode == 1u) {
-        if ((pc.flags & FLUID_EMIT) != 0u) {
+        if (f.feed.x > 0.0) {
             vec3 outward;
             vec3 p = fluidPosition(c);
             float s = fluidSource(p, outward);
-            float rich = 0.55 + 0.9 * fluidRead(pc.noise, p * 0.11 + pc.source.w).g;
-            m.z = max(m.z, s * rich);
-            m.y = max(m.y, s);
+            float rich = 0.55 + 0.9 * fluidRead(pc.noise, fluidLumps(p) * 0.11 + f.launch.w - vec3(0.0, pc.time * 0.4, 0.0)).g;
+            s *= f.feed.x;
+            m.z = max(m.z, s * rich * f.feed.y);
+            m.y = max(m.y, s * f.feed.z);
+            m.x = max(m.x, s * rich * f.feed.w);
         }
         // Fuel burns where it is hot, and its flame lights the fuel beside it.
-        float burn = m.z * (1.0 - exp(-pc.burning.x * pc.dt)) * smoothstep(0.1, 0.35, m.y);
+        float burn = m.z * (1.0 - exp(-f.burning.x * pc.dt)) * smoothstep(0.1, 0.35, m.y);
         m.z -= burn;
-        m.y += burn * pc.burning.z;
-        m.x += burn * pc.burning.w;
+        m.y += burn * f.burning.z;
+        m.x += burn * f.burning.w;
         m.w = burn / max(pc.dt, 1e-4);
         // Hot gas glows its heat away (fast at first, then slower); smoke thins out.
         // The thin outside cools first: dark crusts over a glowing inside.
-        float cool = pc.fading.x * pc.dt * mix(4.0, 1.0, smoothstep(0.25, 0.95, m.x + m.z));
+        float cool = f.fading.x * pc.dt * mix(4.0, 1.0, smoothstep(0.25, 0.95, m.x + m.z));
         m.y /= pow(1.0 + 3.0 * cool * m.y * m.y * m.y, 1.0 / 3.0);
         m.y *= exp(-0.4 * cool);
-        m.x *= exp(-pc.fading.y * pc.dt);
+        m.x *= exp(-f.fading.y * pc.dt);
         // Nothing reaches the open sides with an edge.
-        vec3 e = min(fluidUvw(c), 1.0 - fluidUvw(c)) * float(pc.cells);
-        float side = clamp(min(e.x, min(e.z, (1.0 - fluidUvw(c).y) * float(pc.cells))) / 6.0, 0.0, 1.0);
+        vec3 n = vec3(fluidCells()), low = vec3(c) + 0.5, e = min(low, n - low);
+        float side = clamp(min(min(e.x, e.z), f.shift.w > 0.5 ? n.y - low.y : e.y) / 6.0, 0.0, 1.0);
         m.xyz *= mix(1.0, side, min(8.0 * pc.dt, 1.0));
         m = max(m, 0.0);
         m.xyz *= step(vec3(1e-4), m.xyz); // (exact zeros: empty space is skipped)

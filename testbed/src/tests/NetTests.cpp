@@ -8,6 +8,8 @@
 #include <ve/core/Env.hpp>
 #include <ve/core/Process.hpp>
 #include <ve/net/Network.hpp>
+#include <vfx/EffectPlayer.hpp>
+#include <vfx/Vfx.hpp>
 #include <ve/net/Rendezvous.hpp>
 #include <ve/net/Transport.hpp>
 
@@ -283,6 +285,8 @@ class NetSession : public Test {
         n.config.maxRequestsPerSecond = 40.0f;
         n.config.historySeconds = 5.0f;
         ctx.lookAt({0.0f, 5.0f, 10.0f}, {0.0f, 0.0f, 0.0f});
+        vfx::registerTypes();
+        vfx::listenForEffects();
         m_stepAt = wallSeconds();
         const auto join = ve::env::get(kJoin);
         m_client = join.has_value();
@@ -361,6 +365,7 @@ class NetSession : public Test {
         case 2:
             if (since() < 1.0) return;
             send("tb.near", {3.0f, 1.0f, 0.0f});
+            vfx::playForEveryone("effects/fountain.effect", {3.0f, 1.0f, 0.0f}, {.direction = {1.0f, 0.0f, 0.0f}, .size = 2.0f, .follow = m_mover, .controls = {{"flow", 2.0f}}});
             next();
             break;
         case 3:
@@ -434,6 +439,16 @@ class NetSession : public Test {
         case 3:
             if (!m_near || !mover || glm::distance(mover->transform().position(), m_seen) > 0.05f || mover->getComponent<NetMemory>()->value != 6) return;
             ctx.check("near again it catches up: place and state", true);
+            {
+                const vfx::EffectPlayer* seen = nullptr;
+                ctx.root().scene().forEach<vfx::EffectPlayer>([&](vfx::EffectPlayer& p) { seen = &p; });
+                ctx.check("the host's effect plays here too, on the same object", seen && seen->effect == "effects/fountain.effect" && seen->size == 2.0f && seen->seed != 0 &&
+                              seen->controls.starts_with("flow:2") && mover && seen->transform().parent() == &mover->transform());
+                vfx::playForEveryone("effects/fountain.effect", {0.0f, 0.0f, 0.0f});
+                int players = 0;
+                ctx.root().scene().forEach<vfx::EffectPlayer>([&](vfx::EffectPlayer&) { ++players; });
+                ctx.check("a client can't start one", players == 1);
+            }
             for (int i = 0; i < kRequests; ++i) n.toServer("tb.flood");
             n.toServer("tb.hostonly");
             next();

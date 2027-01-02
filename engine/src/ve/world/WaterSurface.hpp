@@ -208,6 +208,23 @@ public:
     /// it pushes the surface down (m, 0.05 a pebble .. 1 a boulder). Nothing
     /// happens where there is no water. Fed to the simulation next frame.
     void splash(const glm::vec3& position, float radius, float strength);
+    /// Feeds the simulation a disturbance of your own next frame, as splash() does (its height is the water's).
+    void disturb(const WaterImpulse& impulse) { m_splashes.push_back(impulse); }
+    /// A level stretch of water that isn't the terrain's (vfx::Water): things splash, float and ripple in it too.
+    struct Plane {
+        uint64_t object = 0;     ///< Id of the object it belongs to; one plane each.
+        glm::vec3 centre{0.0f};  ///< Its middle, at the height of the surface (world).
+        glm::vec2 size{0.0f};    ///< Its width along world x and z (m).
+        bool operator==(const Plane&) const = default; ///< Field-wise equality.
+    };
+    /// Adds an object's plane, or changes it.
+    void setPlane(const Plane& plane);
+    /// Takes an object's plane away.
+    void removePlane(uint64_t object);
+    /// The planes there are.
+    const std::vector<Plane>& planes() const { return m_planes; }
+    /// Goes up with every change of the planes.
+    uint32_t planeChanges() const { return m_planeChanges; }
     /// This frame's disturbances for the ripple simulation: every disturber
     /// in the water, then the splashes (the effects module reads them).
     const std::vector<WaterImpulse>& impulses() const { return m_impulses; }
@@ -266,6 +283,8 @@ private:
     bool m_warned = false;
     std::vector<WaterImpulse> m_impulses;                 ///< this frame's (impulses())
     std::vector<WaterImpulse> m_splashes;                 ///< splash() calls since the last lateUpdate
+    std::vector<Plane> m_planes;
+    uint32_t m_planeChanges = 0;
     std::vector<std::pair<int, WaterListener>> m_listeners;
     int m_nextListener = 1;
     DisturberStats m_disturberStats;

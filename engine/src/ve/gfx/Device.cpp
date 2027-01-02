@@ -541,7 +541,7 @@ void Device::createLogicalDevice(const OptionalExtensions& optional)
     // Shaders target vulkan1.3, where glslc emits `discard` as
     // OpDemoteToHelperInvocation; the capability needs this feature (core in 1.3).
     enable.v13.shaderDemoteToHelperInvocation = VK_TRUE;
-    if (optional.bufferDeviceAddress) enable.v12.bufferDeviceAddress = supported.v12.bufferDeviceAddress;
+    enable.v12.bufferDeviceAddress = VK_TRUE; // (every Vulkan 1.3 device has it)
 
     const float priorities[2] = {1.0f, 1.0f};
     VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -635,8 +635,8 @@ void Device::createAllocator()
     info.device = m_device;
     info.instance = m_instance;
     info.vulkanApiVersion = VK_API_VERSION_1_3;
-    // Buffer device addresses (ray tracing: acceleration structure inputs, hit shading).
-    if (m_features.rayTracing) info.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+    // Buffer device addresses (ray tracing, compute passes that read their buffers by address).
+    info.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
     VK_CHECK(vmaCreateAllocator(&info, &m_allocator));
 }
 

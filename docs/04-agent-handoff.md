@@ -101,7 +101,7 @@ streaming, sockets or worker threads must wait for the result, not for a number 
 frames: a fast GPU draws thousands while the others work.
 
 **The standalone editor** has its own checks on real project folders, headless:
-`python3 tools/test_editor.py [--shots <dir>] [edit settings hub panels code faults play project package]`
+`python3 tools/test_editor.py [--shots <dir>] [edit settings hub panels effects code faults play project package]`
 (three side by side, about two minutes; the last five need an MSVC build). It checks
 `veditor`, which needs Qt 6; `tools/test.py` builds it first (on Windows in `build-vs`) and
 says so when it can't. `project` opens a project with code, builds it, plays it in
@@ -141,6 +141,8 @@ layers report an error while it runs (`VE_VALIDATION=1` turns them on in Release
 | Camera probe A/B | `VE_CAMERA_PROBE=0` / `1` with any capture line: the reflection probe that follows the camera off / on (docs/24-reflection-probes.md section 10). The testbed runs without it unless a test turns it on |
 | A camera move (video) | `SAVANNA_POSE_PATH="0,106,8.7,-4,0,-4;3,106,8.3,-4,0,0;6,106,7.3,-4,0,8"` flies the player through keyed poses (`seconds,x,y,z,yawDeg,pitchDeg`, smoothly, holding the last). With `VE_HEADLESS=1 VE_FIXED_DT=0.0333 VE_CAPTURE=f.png VE_CAPTURE_FRAME=20 VE_CAPTURE_COUNT=180` it writes `f_0.png` ... for `ffmpeg -framerate 30 -i f_%d.png`: the example sinks the camera through the swamp scene's water line (`SAVANNA_SCENE=scenes/swamp_foliage.json`) |
 | A time lapse (video) | `SAVANNA_TIME=17.82 SAVANNA_TIME_TO=18.32` with the same capture variables: the clock runs evenly between the two over the captured frames (docs/16-homestead-in-engine.md, "The sunset") |
+| Spreading grass fire | `SAVANNA_FIRE=x,z` lights one when the level starts: e.g. `SAVANNA_FIRE=36,-5 SAVANNA_POSE=36,4,22,0,-3 VE_HEADLESS=1 VE_CAPTURE=fire.png VE_CAPTURE_FRAME=900 VE_BENCH=4,904 ./veplayer ../../sandbox` |
+| What effects may cost | `VE_EFFECTS_QUALITY=0..3` (Low to Ultra), `VE_EFFECTS_BUDGET=<GPU ms>` (0: no limit) |
 | Water ripples and foam | `SAVANNA_WADER=x,z` walks a `WaterDisturber` in 4 m circles there (with `SAVANNA_POSE`, a picture of its wake): e.g. `SAVANNA_WADER=-353,-303 SAVANNA_POSE=-345,30,-295,45,-60`. F1 > Water: the cascades, their settings and cost |
 | Rivers and lakes A/B | `SAVANNA_HIDE_RIVERS=1` keeps their surface hidden (timings: compare `Transparent` in `[bench]`); in a tour, `SAVANNA_TOUR_HIDE=water` hides them too and `SAVANNA_TOUR_WATER=near,far` sets the level distances (`0,100000` = all mid, `0,0` = all far). The 8 km world's "Big river": `SAVANNA_TOUR_AT=0.55,0.10,120,0.383,-0.102` |
 | Outpost kit (placed models with LODs) | `SAVANNA_POSE=-52,5.8,2.5,-95,0 VE_HEADLESS=1 VE_CAPTURE=shot.png VE_CAPTURE_FRAME=40 VE_BENCH=4,44 ./veplayer ../../sandbox --scene scenes/outpost.json` (docs/12-outpost-kit.md has more views). Sky environment map and interior probes: stand in the hall: `SAVANNA_POSE=19,4.1,-10,-90,3`. Regenerate the kit: `python3 tools/blender/outpost_kit/make_textures.py && python3 tools/blender/outpost_kit/make_kit.py && python3 tools/blender/outpost_kit/make_scene.py` (needs `pip install bpy numpy pillow`, or Blender for the middle one) |

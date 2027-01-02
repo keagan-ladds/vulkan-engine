@@ -14,4 +14,5 @@ endif()
 target_include_directories(testbed PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 ve_setup_game(testbed
     ASSETS     ${CMAKE_CURRENT_SOURCE_DIR}/assets
+    SHADERS    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/testbed_effect_lift.comp
     OUTPUT_DIR ${CMAKE_BINARY_DIR}/testbed) # its own folder, with its own assets

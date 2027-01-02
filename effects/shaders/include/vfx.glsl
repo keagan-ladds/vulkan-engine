@@ -11,6 +11,9 @@
 //   [5] water sim: corners of cascades 2, 3
 //   [6] water sim: sampled texture index of cascades 0..3 (-1 = none)
 //   [7] water sim: x = inner window size (m), y = cascade count (0 = off)
+//   [8] wakes: corners of the wake map's two windows (world x, z, x, z)   (vfx::WakePass)
+//   [9] wakes: xy = sampled texture index of each, zw = width (m; 0 = no wakes)
+//   [10..15] free for the game
 // =============================================================================
 #ifndef VFX_GLSL
 #define VFX_GLSL
@@ -28,6 +31,8 @@
 #define VFX_WATER_SIM_ORIGINS23 frame.globalParams[5]
 #define VFX_WATER_SIM_TEXTURES frame.globalParams[6]
 #define VFX_WATER_SIM frame.globalParams[7]
+#define VFX_WAKES frame.globalParams[8]
+#define VFX_WAKE_MAPS frame.globalParams[9]
 
 // ---- Atmosphere (physically based single scattering, Earth-like) -------------
 const float VFX_EARTH_RADIUS = 6360e3;

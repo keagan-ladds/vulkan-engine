@@ -8,16 +8,16 @@
 void main()
 {
     ivec3 c = ivec3(gl_GlobalInvocationID);
-    if (any(greaterThanEqual(c, ivec3(pc.cells)))) return;
+    if (fluidOutside(c)) return;
     float d;
     if (pc.mode == 1u) {
         d = fluidRead(pc.src.x, fluidUvw(c)).x;
     } else {
-        float below = c.y == 0 ? -fluidFetch(pc.src.x, c).y : fluidFetch(pc.src.x, c - ivec3(0, 1, 0)).y; // the solid floor
+        float below = c.y == 0 && fluid.shift.w > 0.5 ? -fluidFetch(pc.src.x, c).y : fluidFetch(pc.src.x, c - ivec3(0, 1, 0)).y; // the solid floor
         d = fluidFetch(pc.src.x, c + ivec3(1, 0, 0)).x - fluidFetch(pc.src.x, c - ivec3(1, 0, 0)).x +
             fluidFetch(pc.src.x, c + ivec3(0, 1, 0)).y - below +
             fluidFetch(pc.src.x, c + ivec3(0, 0, 1)).z - fluidFetch(pc.src.x, c - ivec3(0, 0, 1)).z;
-        d = d * 0.5 / pc.cell - fluidFetch(pc.src.y, c).w * pc.burning.y;
+        d = d * 0.5 / pc.cell - fluidFetch(pc.src.y, c).w * fluid.burning.y;
     }
     imageStore(veStorage3D[pc.dst], c, vec4(d));
 }

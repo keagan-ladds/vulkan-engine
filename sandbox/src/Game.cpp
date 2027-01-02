@@ -25,6 +25,7 @@
 #include "SavannaLayout.hpp"
 #include "Stress.hpp"
 #include "Vegetation.hpp"
+#include "Wildfire.hpp"
 #include "ai/Director.hpp"
 #include "ai/Trace.hpp"
 
@@ -753,6 +754,7 @@ void setUpLevel(ve::Engine& engine, const std::vector<ve::GameObject*>& level)
     scene.spawn<InventoryScreen>(); // Tab / I (Inventory.hpp)
     scene.spawn<Multiplayer>();     // avatars, the host's world for joiners (Multiplayer.hpp)
     scene.spawn<Regrowth>(); // berry bushes grow back (Harvest.hpp)
+    scene.spawn<Wildfire>(); // grass that burns (Wildfire.hpp)
     scene.spawn<DriftingBarrels>(); // barrels floating down the Swamp river (RiverLife.hpp)
     if (const auto wader = ve::env::get("SAVANNA_WADER")) { // x,z: a disturber walking circles there (RiverLife.hpp)
         glm::vec2 c(0.0f);

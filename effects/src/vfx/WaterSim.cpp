@@ -6,6 +6,7 @@
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/Scene.hpp>
 #include <ve/world/Terrain.hpp>
+#include <ve/world/WaterInteraction.hpp>
 #include <ve/world/WaterSurface.hpp>
 
 #include <glm/gtc/packing.hpp>
@@ -145,14 +146,14 @@ void WaterSimPass::createTextures()
     }
 }
 
-void WaterSimPass::fillFlow(int, const ve::TerrainData& td, glm::vec2 centre, float size, uint16_t* out) const
+void WaterSimPass::fillFlow(const ve::Scene& scene, glm::vec2 centre, float size, uint16_t* out) const
 {
     // Texel centres; rg = flow (m/s), b = 1 in the water (0 on land: waves die
     // out there), a unused.
     for (int y = 0; y < kFlowSize; ++y)
         for (int x = 0; x < kFlowSize; ++x) {
             const glm::vec2 p = centre + (glm::vec2(float(x), float(y)) + 0.5f) / float(kFlowSize) * size - size * 0.5f;
-            const ve::WaterSample w = td.water(p.x, p.y);
+            const ve::WaterSample w = ve::waterAt(scene, p.x, p.y);
             const glm::vec4 v(w.flow, w.wet ? 1.0f : 0.0f, 0.0f);
             uint16_t* px = out + (size_t(y) * kFlowSize + size_t(x)) * 4;
             const uint32_t a = glm::packHalf2x16({v.x, v.y}), b = glm::packHalf2x16({v.z, v.w});
@@ -182,7 +183,7 @@ void WaterSimPass::prepare(ve::FrameData& frame)
     for (Cascade& c : m_cascades) c.flowUpload = false;
     const ve::WaterSurface* surface = frame.scene ? frame.scene->findFirst<ve::WaterSurface>() : nullptr;
     const ve::Terrain* terrain = frame.scene ? ve::Terrain::find(*frame.scene) : nullptr;
-    if (!m_settings.enabled || !surface || !terrain) return;
+    if (!m_settings.enabled || !surface || (!terrain && surface->planes().empty())) return;
     m_active = true;
     m_count = m_settings.cascades;
     m_slot = FrameBuffers::slot(r);
@@ -204,12 +205,13 @@ void WaterSimPass::prepare(ve::FrameData& frame)
 
     // Flow grids: one cascade per frame at most, the finest that has moved a
     // tenth of its size from its grid's centre (or whose terrain changed).
-    std::shared_ptr<const ve::TerrainData> td = terrain->data();
-    if (td != m_flowData) {
+    std::shared_ptr<const ve::TerrainData> td = terrain ? terrain->data() : nullptr;
+    if (td != m_flowData || surface->planeChanges() != m_flowPlanes) {
+        m_flowPlanes = surface->planeChanges();
         for (Cascade& c : m_cascades) c.flowValid = false;
         m_flowData = td;
     }
-    if (td) {
+    {
         for (int i = 0; i < m_count; ++i) {
             Cascade& c = m_cascades[size_t(i)];
             const float size = m_settings.innerSize * float(1 << i);
@@ -218,7 +220,7 @@ void WaterSimPass::prepare(ve::FrameData& frame)
             const auto t0 = std::chrono::steady_clock::now();
             c.pendingCentre = centre;
             c.pendingSize = size * 1.25f;
-            fillFlow(i, *td, c.pendingCentre, c.pendingSize,
+            fillFlow(*frame.scene, c.pendingCentre, c.pendingSize,
                      reinterpret_cast<uint16_t*>(bytes + kImpulseBytes + kFlowBytes * VkDeviceSize(i)));
             c.flowUpload = true; // (valid once execute() copied it)
             m_flowMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();

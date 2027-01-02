@@ -127,9 +127,22 @@ void Shell::addPanel(Panel panel)
     m_panels.push_back(std::move(panel));
 }
 
+void Shell::showEditorOf(const std::string& path)
+{
+    bool found = false;
+    for (const Panel& p : m_panels)
+        if (!p.opens.empty() && path.ends_with(p.opens)) {
+            showPanel(p.id);
+            found = true;
+        }
+    if (!found) showPanel("asset");
+}
+
 const OwnCommand* Shell::ownCommand(const QString& id) const
 {
-    for (const QWidget* w = QApplication::focusWidget(); w; w = w->parentWidget())
+    const QWidget* keyboard = QApplication::focusWidget();
+    if (!keyboard && testAttribute(Qt::WA_DontShowOnScreen)) keyboard = focusWidget(); // (headless: the window never has the keyboard)
+    for (const QWidget* w = keyboard; w; w = w->parentWidget())
         for (const Panel& p : m_panels)
             if (!p.commands.empty() && w == panel(p.id))
                 for (const OwnCommand& c : p.commands)

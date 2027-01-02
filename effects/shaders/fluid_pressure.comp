@@ -7,7 +7,7 @@
 float p(ivec3 c)
 {
     // Open sides: no pressure outside; the floor is solid: the same as above it.
-    if (any(greaterThanEqual(c, ivec3(pc.cells))) || c.x < 0 || c.z < 0) return 0.0;
+    if (fluidOutside(c) || c.x < 0 || c.z < 0 || (c.y < 0 && fluid.shift.w < 0.5)) return 0.0;
     c.y = max(c.y, 0);
     return fluidRead(pc.src.x, fluidUvw(c)).x; // (exact at its own level, interpolated from a coarser one)
 }
@@ -15,7 +15,7 @@ float p(ivec3 c)
 void main()
 {
     ivec3 c = ivec3(gl_GlobalInvocationID);
-    if (any(greaterThanEqual(c, ivec3(pc.cells)))) return;
+    if (fluidOutside(c)) return;
     float sum = 0.0;
     if (pc.mode == 0u)
         sum = p(c + ivec3(1, 0, 0)) + p(c - ivec3(1, 0, 0)) + p(c + ivec3(0, 1, 0)) + p(c - ivec3(0, 1, 0)) +

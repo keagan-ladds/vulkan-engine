@@ -114,6 +114,7 @@ private:
             m_form->addHint("No file open.\n\nMaterials, biomes and plants are files that many objects share. Double-click one in the Assets panel, or make one with Assets > New.");
             return;
         }
+        if (document().path().ends_with(".effect")) return m_form->addHint("Effects have their own panels: Effect and Effect timeline.");
         if (document().kind() == Kind::None) return m_form->addHint("This kind of file can't be edited here.");
         if (const std::string about = document().about(); !about.empty()) m_form->addHint(QString::fromStdString(about));
         for (const ve::AssetDocument::Part& part : document().parts()) {
@@ -304,7 +305,7 @@ void addAssetEditor(Shell& shell)
     shell.every(0.05, &shell, [&shell, &ed, seen = ed.assetRequests()]() mutable {
         if (ed.assetRequests() == seen) return;
         seen = ed.assetRequests();
-        shell.showPanel("asset");
+        shell.showEditorOf(ed.asset().path());
     });
 }
 

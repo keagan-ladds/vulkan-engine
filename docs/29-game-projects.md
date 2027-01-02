@@ -483,7 +483,7 @@ reloading is in it. Judge speed there, not in Play.
 **Tests:** `testbed --test "project.*"` (project file, placeholders, a module's
 types replacing the old ones, guarded hooks, video settings) and `core.process`;
 `tools/test_editor.py` runs the real editor on projects in a temporary folder:
-`edit`, `settings`, `hub`, and with an MSVC build `code` (build, error, reloads), `faults`,
+`edit`, `settings`, `hub`, `panels`, `effects` (the effect editor), and with an MSVC build `code` (build, error, reloads), `faults`,
 `play` (containment, recovery, safe start), `project` (opened and played as a user does) and `package`.
 
 ## 12. What was settled

@@ -29,7 +29,9 @@ namespace vfx {
 class AtmospherePass;
 class VolumetricFogPass;
 class BloomPass;
-class ParticlePass;
+class EffectBudgetPass;
+class EffectSpritePass;
+class EffectVolumePass;
 class FirePass;
 class WaterSimPass;
 class UnderwaterPass;
@@ -44,14 +46,18 @@ enum GlobalSlot : uint32_t {
     SlotWaterSimOrigins23 = 5, ///< corners of cascades 2, 3
     SlotWaterSimTextures = 6,  ///< sampled texture index of each cascade (-1 = none)
     SlotWaterSim = 7,          ///< x inner window size (m), y cascade count (0 = off)
+    SlotWakes = 8,             ///< the wake map (WakePass): corners of its two windows (world x, z, x, z)
+    SlotWakeMaps = 9,          ///< xy sampled texture index of each window, zw their widths (m; 0 = no wakes)
 };
 
 /// The effect passes vfx::addDefaultEffects added (null for ones left out).
 struct Effects {
     AtmospherePass* atmosphere = nullptr;  ///< Sky and clouds.
     VolumetricFogPass* fog = nullptr;  ///< Volumetric fog.
-    ParticlePass* particles = nullptr;  ///< Particles.
-    FirePass* fire = nullptr;  ///< Fire.
+    EffectSpritePass* sprites = nullptr; ///< The particles of effect files, emitters and fires.
+    EffectVolumePass* volumes = nullptr; ///< Their smoke and fire.
+    EffectBudgetPass* budget = nullptr; ///< Keeps what effects cost within limits.
+    FirePass* fire = nullptr;  ///< Coals and heat haze of fires.
     BloomPass* bloom = nullptr;  ///< Bloom.
     WaterSimPass* waterSim = nullptr; ///< Ripples and foam on rivers and lakes.
     UnderwaterPass* underwater = nullptr; ///< The view from inside the water (fog, caustics, god rays, the water line).

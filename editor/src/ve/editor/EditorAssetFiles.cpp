@@ -148,6 +148,21 @@ uint32_t assetTypeColor(AssetType t)
 // Placing assets
 // -----------------------------------------------------------------------------
 
+bool Editor::canPlace(const std::string& path)
+{
+    switch (assetTypeOf(path)) {
+    case AssetType::Model:
+    case AssetType::Prefab:
+    case AssetType::Audio:
+    case AssetType::Texture: return true;
+    case AssetType::Custom: {
+        const TypeInfo* type = TypeRegistry::get().ofAsset(path);
+        return type && !type->asset.component.empty();
+    }
+    default: return false;
+    }
+}
+
 GameObject* Editor::placeAsset(const std::string& path, const glm::vec3& p)
 {
     const std::string name = fs::path(path).stem().string();
@@ -179,6 +194,14 @@ GameObject* Editor::placeAsset(const std::string& path, const glm::vec3& p)
                              {"scale", {2.0f, 2.0f, 1.0f}},
                              {"components", Json::array({{{"type", "DecalProjector"}, {"fields", {{"albedo", path}}}}})}},
                             nullptr, "Add decal " + name);
+        break;
+    }
+    case AssetType::Custom: {
+        const TypeInfo* type = TypeRegistry::get().ofAsset(path);
+        if (!type || type->asset.component.empty()) return nullptr;
+        made = createObject({{"type", "GameObject"}, {"name", name}, {"position", position},
+                             {"components", Json::array({{{"type", type->asset.component}, {"fields", {{type->asset.field, path}}}}})}},
+                            nullptr, "Add " + name);
         break;
     }
     default: return nullptr;

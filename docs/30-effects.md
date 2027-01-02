@@ -1,22 +1,14 @@
 # Effects: simulated smoke and fire, and the plan for an effects editor
 
-Only the trial (stage 0 of the plan below) exists. The effect files, layers and editor the plan describes don't yet.
+Stages 0 to 3 of the plan below exist: the trial, effect files and their editor, smoke and fire volumes, and debris,
+trails, shaking and impacts. How they work and what they cost is in [31-effect-files.md](31-effect-files.md). The later
+stages don't exist yet.
 
 ## The trial: one simulated fireball
 
-`vfx::FluidVolume` ([FluidVolume.hpp](../effects/src/vfx/FluidVolume.hpp)) is an object's fireball: a box of 96^3 cells
-in which compute shaders (`effects/shaders/fluid_*.comp`) move smoke, heat and fuel every frame, and a ray per pixel at
-half resolution draws them (`volume_march.frag`), lit by the sun, the sky and the fire itself. One volume at a time, set
-up in code, and not among the default effects:
-
-```cpp
-renderer.graph().addPass<vfx::FluidVolumePass>();       // once
-auto& fireball = object.addComponent<vfx::FluidVolume>();
-fireball.restart();                                     // bang
-```
-
-To look at it: `testbed --test render.fireball --fx --size 2560x1440 --shots <dir>`. Switches for measuring:
-`TESTBED_FLUID_NEAR=1` (it fills the picture), `TESTBED_FLUID_PAN=1` (the camera walks past), `TESTBED_FLUID_CELLS=64..160`.
+One fireball in the testbed, built to see the look and the cost before anything stood on it: a box of 96^3 cells in which
+compute shaders move smoke, heat and fuel, drawn with a ray per pixel at half resolution. Its code has since become the
+Volume layer, so these numbers are history.
 
 **Cost**, RTX 5070 Ti Laptop, 2560x1440, 60 steps a second, GPU ms of its two passes together, the fireball filling the
 picture. A run's dearest frame varies by about 0.4 ms:
@@ -37,16 +29,13 @@ about 55 MB at 96 cells, 130 MB at 128.
   Drawing is what to make cheaper.
 - 64 cells already look close to 128: the fine detail comes from noise when drawing.
 - With real DLSS and a moving camera there are no ghost trails. Dark smoke gets slightly streaky along the camera's
-  movement, as DLSS is told how the scene behind the smoke moves, not the smoke: to fix in stage 2.
-
-**Not there yet**: smoke casts no shadow on the ground, the light on the surroundings is an ordinary point light the
-test moves, more than one volume, wind, objects in the smoke's way, recording.
+  movement, as DLSS is told how the scene behind the smoke moves, not the smoke. Volumes have since got motion vectors of their own.
 
 ---
 
 ## The plan
 
-**Status:** agreed 2027-01-01 as far as stage 0 (the trial above). Nothing else here is built.
+**Status:** agreed 2027-01-01. All stages are built ([31-effect-files.md](31-effect-files.md)). Where that page and this plan differ, that page is right.
 
 Costs marked *measured* were measured on the RTX 5070 Ti Laptop. Everything else is an estimate or a target, and says so.
 

@@ -41,3 +41,10 @@ if(WIN32) # (Qt's DLLs are copied by ve_setup_game; its window plugin is found i
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:Qt6::QWindowsIntegrationPlugin> ${VE_EDITOR_DIR}/platforms
         VERBATIM)
 endif()
+
+# The effects that new ones can start from (EffectDocument.hpp, effectExamples).
+file(GLOB _examples CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../../effects/examples/effects/*.effect)
+add_custom_command(TARGET veditor POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${VE_EDITOR_DIR}/examples/effects
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_examples} ${VE_EDITOR_DIR}/examples/effects
+    VERBATIM)

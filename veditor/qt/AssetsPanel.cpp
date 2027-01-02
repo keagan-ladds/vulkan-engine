@@ -74,6 +74,7 @@ protected:
     }
 };
 
+/// Kinds of files that go into the scene when they are opened. (Others can be dragged there: ve::Editor::canPlace.)
 bool placeable(AssetType t) { return t == AssetType::Model || t == AssetType::Prefab || t == AssetType::Audio || t == AssetType::Texture; }
 bool hasEditor(AssetType t) { return t == AssetType::Material || t == AssetType::Biome || t == AssetType::SubBiome || t == AssetType::Foliage || t == AssetType::Grass || t == AssetType::Custom; }
 
@@ -453,6 +454,8 @@ private:
         } else if (item) {
             const std::string path = item->data(kPath).toString().toStdString();
             if (const QString what = actionName(path); !what.isEmpty()) menu.addAction(what, [this, path] { use(path); })->setEnabled(editing());
+            if (!placeable(ve::assetTypeOf(path)) && ve::Editor::canPlace(path))
+                menu.addAction("Add to the scene", [this, path] { m_editor.placeAsset(path, m_editor.placePoint()); })->setEnabled(editing());
             if (canPreview(path)) menu.addAction("Preview", [this, path] { previewAsset(m_shell, path); });
             menu.addAction("Copy path", [path] { QApplication::clipboard()->setText(QString::fromStdString(path)); });
             menu.addAction("Show in the file manager", [this, show, path] {
@@ -489,7 +492,7 @@ private:
     bool overView(Viewport::Drag what, const QMimeData* dragged, glm::vec2 pixel)
     {
         const auto path = draggedAsset(dragged);
-        const bool can = path && placeable(ve::assetTypeOf(*path)) && editing();
+        const bool can = path && ve::Editor::canPlace(*path) && editing();
         m_editor.showDropPoint(can && what == Viewport::Drag::Over ? std::optional(m_editor.pointUnder(pixel)) : std::nullopt);
         if (can && what == Viewport::Drag::Drop) m_editor.placeAsset(*path, m_editor.pointUnder(pixel));
         return can;

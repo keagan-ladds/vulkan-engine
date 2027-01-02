@@ -99,12 +99,29 @@ std::vector<uint8_t> rippleTexture(int n)
 
 } // namespace
 
+std::shared_ptr<ve::Texture> foamTexture(ve::Renderer& r)
+{
+    // (cooked with the game's assets; made here and cached when it wasn't)
+    static std::weak_ptr<ve::Texture> shared;
+    std::shared_ptr<ve::Texture> foam = shared.lock();
+    if (!foam) {
+        registerGeneratedData();
+        std::filesystem::path cache;
+        if (ve::Engine::exists()) cache = ve::Engine::get().assets().cooking().cacheDir;
+        const std::vector<uint8_t> px = ve::loadGeneratedData(cache, kFoamSheetName);
+        foam = ve::Texture::create2D(r, kFoamSheetSize, kFoamSheetSize, VK_FORMAT_R8G8B8A8_UNORM, px.data(), px.size(), true,
+                                     ve::SamplerType::LinearRepeat, "water foam");
+        shared = foam;
+    }
+    return foam;
+}
+
 void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::WaterMaterialKind& kind, std::shared_ptr<ve::Material>& material)
 {
     // The shader and texture are shared by every water body's material, and
     // live as long as one of those does (each holds them).
     static std::weak_ptr<ve::Shader> sharedShaders[2]; // full, far
-    static std::weak_ptr<ve::Texture> sharedRipples, sharedFoam;
+    static std::weak_ptr<ve::Texture> sharedRipples;
     if (!material) {
         std::shared_ptr<ve::Shader> shader = sharedShaders[kind.far ? 1 : 0].lock();
         if (!shader) {
@@ -143,18 +160,7 @@ void riverWaterMaterial(ve::Renderer& r, const ve::WaterLook& look, const ve::Wa
         material->setTextureIndex(0, lut != ve::kNoTexture ? r.graph().sampled(lut) : ve::kInvalidIndex);
         material->setTexture(1, ripples);
         if (!kind.far) {
-            // The foam sheet (cooked with the game's assets; made here and cached when it wasn't).
-            std::shared_ptr<ve::Texture> foam = sharedFoam.lock();
-            if (!foam) {
-                registerGeneratedData();
-                std::filesystem::path cache;
-                if (ve::Engine::exists()) cache = ve::Engine::get().assets().cooking().cacheDir;
-                const std::vector<uint8_t> px = ve::loadGeneratedData(cache, kFoamSheetName);
-                foam = ve::Texture::create2D(r, kFoamSheetSize, kFoamSheetSize, VK_FORMAT_R8G8B8A8_UNORM, px.data(), px.size(), true,
-                                             ve::SamplerType::LinearRepeat, "water foam");
-                sharedFoam = foam;
-            }
-            material->setTexture(2, foam);
+            material->setTexture(2, foamTexture(r));
         }
         if (!kind.far) {
             // The scene behind the water (WaterRefractionPass; none: blend over it instead).

@@ -178,6 +178,18 @@ float veCascadedShadow(uint i, vec3 P, vec3 N, float viewDepth)
     return mix(1.0, shadow, fade);
 }
 
+// Share of the sun's light that gets through the smoke before P (Renderer::setSunFilter; 1 without any).
+float veSunFilter(vec3 P)
+{
+    if (frame.sunFilterMap.x == VE_INVALID) return 1.0;
+    vec4 p = vec4(P, 1.0);
+    vec2 uv = vec2(dot(frame.sunFilter[0], p), dot(frame.sunFilter[1], p));
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+    vec3 s = veSampleLod(frame.sunFilterMap.x, uv, 0.0).rgb;
+    if (s.x <= 0.0) return 1.0;
+    return exp(-s.x * smoothstep(s.y - s.z, s.y + s.z + 0.01, dot(frame.sunFilter[2], p)));
+}
+
 // Visibility (0 = fully shadowed, 1 = lit) of directional light `i`. In a
 // shader's ray-tracing variant (VE_RAY_TRACING) with ray-traced shadows on, a
 // ray towards the light; the cascades then only hold what isn't in the
@@ -189,12 +201,12 @@ float veDirectionalShadow(uint i, vec3 P, vec3 N, float viewDepth)
 #else
 #ifdef VE_RAY_TRACING
     if (frame.rayTracing.z > 0.5 && lights.directional[i].shadow.x >= 0) {
-        float raster = veCascadedShadow(i, P, N, viewDepth);
+        float raster = veCascadedShadow(i, P, N, viewDepth) * (i == 0u ? veSunFilter(P) : 1.0);
         if (raster <= 0.0) return 0.0;
         return raster * veRtDirectionalShadow(i, P, N, viewDepth);
     }
 #endif
-    return veCascadedShadow(i, P, N, viewDepth);
+    return veCascadedShadow(i, P, N, viewDepth) * (i == 0u ? veSunFilter(P) : 1.0);
 #endif
 }
 
@@ -311,20 +323,6 @@ float veSkyTap(mat4 view, float layer, vec3 p)
 {
     vec4 sp = view * vec4(p, 1.0);
     return textureGrad(veDirShadowMap, vec4(sp.xy * 0.5 + 0.5, layer, sp.z), vec2(0.0), vec2(0.0));
-}
-
-// The height (world y) of the highest thing in `p`'s column, from the
-// top-down depth map (`view` and `layer` as veSkyVisibility has them): the
-// ground in the open, a roof or a crown where there is one. `otherwise` where
-// the map holds nothing or does not reach (within half a metre of its edge).
-float veTopHeight(mat4 view, float layer, vec3 p, float otherwise)
-{
-    vec2 centre = abs(p.xz - frame.cameraPosition.xz);
-    if (frame.skyVisibility.x <= 0.0 || max(centre.x, centre.y) > frame.skyVisibility.y - 0.5) return otherwise;
-    vec4 sp = view * vec4(p, 1.0);
-    float depth = textureLod(veDirShadowDepth, vec3(sp.xy * 0.5 + 0.5, layer), 0.0).r;
-    // The map looks straight down, so its depth falls evenly with height: by view[1][2] a metre.
-    return depth < 0.9999 ? p.y + (depth - sp.z) / view[1][2] : otherwise;
 }
 
 // The sun's visibility at `p`, a point in the air that

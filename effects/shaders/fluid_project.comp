@@ -4,17 +4,17 @@
 
 float p(ivec3 c)
 {
-    if (any(greaterThanEqual(c, ivec3(pc.cells))) || c.x < 0 || c.z < 0) return 0.0;
+    if (fluidOutside(c) || c.x < 0 || c.z < 0 || (c.y < 0 && fluid.shift.w < 0.5)) return 0.0;
     return fluidFetch(pc.src.y, c).x;
 }
 
 void main()
 {
     ivec3 c = ivec3(gl_GlobalInvocationID);
-    if (any(greaterThanEqual(c, ivec3(pc.cells)))) return;
+    if (fluidOutside(c)) return;
     vec3 push = vec3(p(c + ivec3(1, 0, 0)) - p(c - ivec3(1, 0, 0)), p(c + ivec3(0, 1, 0)) - p(c - ivec3(0, 1, 0)),
                      p(c + ivec3(0, 0, 1)) - p(c - ivec3(0, 0, 1)));
     vec3 v = fluidFetch(pc.src.x, c).xyz - push * (0.5 / pc.cell);
-    if (c.y == 0) v.y = max(v.y, 0.0);
+    if (c.y == 0 && fluid.shift.w > 0.5) v.y = max(v.y, 0.0);
     imageStore(veStorage3D[pc.dst], c, vec4(v, 0.0));
 }

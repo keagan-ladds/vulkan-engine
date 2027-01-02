@@ -66,6 +66,9 @@ classes would add plumbing without hiding anything.
   - game types: `VE_REGISTER_TYPE(...)` in a game .cpp. The executable's
     object files are always linked, so static registrars work there.
 - Asset fields (models, audio clips) are stored as paths.
+- `ve::Curve` and `ve::Gradient` fields are drawn and edited with the mouse; `.fromTo()` names a vec2's numbers *from* and *to*.
+- `kindOf<Base>()` makes a type one of the kinds of `Base`; `TypeRegistry::kindsOf<Base>()` lists them (layers of an effect).
+- An asset type with a `component` can be dragged into the view: that makes an object with the component, its `field` set to the file.
 
 ### Persistence rules
 - `GameObject::persistent` and `Component::persistent` (both false by default)
@@ -283,6 +286,9 @@ camera; **music only plays in the game**. Play and Stop start every sound over, 
 a game started goes on after Stop. While the game runs standalone the editor is
 silent. **Listen** in the Assets panel plays the selected file at any
 time; it can be paused, stopped and moved through with the slider, and ends when another file is selected.
+
+### Effects
+Effect files have panels of their own, a timeline and their values: [31-effect-files.md](31-effect-files.md).
 
 ### Splines
 **Create > Spline** makes a short spline in front of the camera and starts

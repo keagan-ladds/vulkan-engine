@@ -47,6 +47,7 @@
 #include <vfx/ContactShadows.hpp>
 #include <vfx/DayNight.hpp>
 #include <vfx/DepthOfField.hpp>
+#include <vfx/EffectSprites.hpp>
 #include <vfx/Fire.hpp>
 #include <vfx/Noise.hpp>
 #include <vfx/Particles.hpp>
@@ -1715,12 +1716,12 @@ class FogDistance : public Test {
 };
 TB_TEST(FogDistance, "render.fog_distance", "VolumetricFogPass::surfaceDistance: how far off the haze in front of the land still grows, apart from the sky's");
 
-/// Smoke in haze (ParticlePass after VolumetricFogPass): black smoke 200 m off gets the haze of 200 m, whether a wall
+/// Smoke in haze (EffectSpritePass after VolumetricFogPass): black smoke 200 m off gets the haze of 200 m, whether a wall
 /// 1.5 km away stands behind it or the sky. Hazed by what is behind it, it would vanish in front of the wall.
 class SmokeInHaze : public Test {
     vfx::VolumetricFogPass* m_fog = nullptr;
     vfx::AtmospherePass* m_sky = nullptr;
-    vfx::ParticlePass* m_particles = nullptr;
+    vfx::EffectSpritePass* m_particles = nullptr;
     vfx::FirePass* m_flames = nullptr;
     TextureProbe* m_scene = nullptr;
     int m_wait = 0, m_shot = 0;
@@ -1747,7 +1748,7 @@ class SmokeInHaze : public Test {
         ve::Renderer& r = ve::GameObject::renderer();
         m_sky = pass<vfx::AtmospherePass>(r.graph());
         m_fog = pass<vfx::VolumetricFogPass>(r.graph());
-        m_particles = pass<vfx::ParticlePass>(r.graph());
+        m_particles = pass<vfx::EffectSpritePass>(r.graph());
         m_flames = pass<vfx::FirePass>(r.graph());
         m_before = {m_sky->enabled, m_sky->clouds, m_sky->driveAmbient, m_fog->enabled, m_fog->temporal, m_particles->enabled, m_flames->enabled,
                     m_fog->density, m_fog->heightFalloff, m_fog->noise, m_fog->surfaceDistance};
@@ -1798,7 +1799,7 @@ class SmokeInHaze : public Test {
         m_fog->heightFalloff = m_before.falloff;
         m_fog->noise = m_before.noise;
         m_fog->surfaceDistance = m_before.reach;
-        m_particles->enabled = m_before.particles;
+        m_particles->enabled = true; // (it costs nothing while nothing plays, and other tests need it)
         m_flames->enabled = m_before.flames;
     }
     void update(Context& ctx, float) override

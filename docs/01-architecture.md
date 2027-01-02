@@ -25,9 +25,10 @@ vulkan-engine/
 │   └── shaders/            engine shaders + include/ve.glsl (the shared shader interface)
 ├── effects/                ve_effects  – OPTIONAL static library (namespace vfx)
 │   ├── src/vfx/            Atmosphere (sky + volumetric clouds), VolumetricFog, Bloom,
-│   │                       Particles (component + pass), Weather,
+│   │                       Particles (component + pass), Weather, Effect* (effect files, doc 31),
 │   │                       ScreenSpaceGI, ScreenSpaceReflections, DepthOfField (opt-in)
-│   └── shaders/
+│   ├── shaders/
+│   └── examples/           effect files that new ones start from (copied next to the editor)
 ├── editor/                 ve_editor   – the scene editor's working part (selection, undo, tools, asset files):
 │                           only programs for making games link it
 ├── templates/game/         starter project for a game that lives outside this repo
@@ -188,7 +189,7 @@ vegetation and navmesh progress.
   which declares them once), attached with
   `go.addComponent<T>(args...)`. Engine components:
   `Camera`, `MeshRenderer`, `DirectionalLight`, `PointLight`, `AudioSource`
-  (plus `vfx::ParticleEmitter` in effects).
+  (plus `vfx::ParticleEmitter`, `vfx::EffectPlayer` and others in effects).
 - **`Scene`** owns objects (`std::unique_ptr`). It provides
   `spawn<T>(args...)`, `find(name)`, and `forEach<T>()`, a typed registry
   so the renderer can iterate e.g. all `MeshRenderer`s without scanning every
@@ -228,7 +229,7 @@ Every pipeline uses **one global pipeline layout**:
 
 | Set/binding | Contents | Notes |
 |---|---|---|
-| set 0, b0 | `FrameGlobals` UBO | view/proj (+inverses, unjittered prev), camera pos, screen size, time, ambient, light counts, 8 user `globalParams` vec4s, builtin texture indices (incl. the sky environment map), camera jitter, up to 16 `AmbientProbe` boxes |
+| set 0, b0 | `FrameGlobals` UBO | view/proj (+inverses, unjittered prev), camera pos, screen size, time, ambient, light counts, 16 user `globalParams` vec4s, builtin texture indices (incl. the sky environment map), camera jitter, up to 16 `AmbientProbe` boxes |
 | set 0, b1 | `LightBuffer` SSBO | directional lights (with cascade matrices/splits), point lights, shadow view matrices, light clusters |
 | set 0, b2 | `MaterialBuffer` SSBO | `MaterialData[]`: 16 × vec4 params + 16 uint texture indices = 320 B each |
 | set 0, b3 | `sampler2DArrayShadow` | directional shadow cascades (all lights × cascades as layers) |
@@ -588,7 +589,7 @@ no aliasing and no async compute.
   `Backbuffer` (what goes to the display, imported each frame: the swapchain image, a
   photo...), `HdrBackbuffer` (what is drawn into instead on an HDR display, see HDR output).
 - A graph texture can be 3D (`GraphTextureDesc::depth`): compute shaders write it with `veStorage3D[storageIndex]`
-  (`ve_storage.glsl`) and any shader samples it with `veTextures3D[sampledIndex]` (`vfx::FluidVolumePass`).
+  (`ve_storage.glsl`) and any shader samples it with `veTextures3D[sampledIndex]` (`vfx::EffectVolumeSimulationPass`).
 - A pass has a **stage** (`Shadow 100, Opaque 200, Sky 300, AfterOpaque 400,
   Transparent 500, PostProcess 600, Composite 700, Overlay 800`) plus an
   `order` within the stage. Passes run sorted by (stage, order).
@@ -609,6 +610,8 @@ Default pass list:
 
 | Stage (order) | Pass | Module |
 |---|---|---|
+| Shadow (-101) | `EffectBudgetPass`: measures what effects cost and says what they may use | effects |
+| Shadow (-100) | `GroundLookPass`: copies changed areas into the map the ground and grass read | effects |
 | Shadow (-100) | `InstanceCullPass` (upload changed instances, GPU culling → indirect commands) | engine |
 | Shadow (-50) | `RayTracingPass` (ray tracing GPUs: BLAS builds / refits, instance-group TLAS instances, TLAS build; §5.6b) | engine |
 | Shadow | `ShadowPass` (cascades + point cubes; instanced draws in cascades) | engine |
@@ -622,9 +625,12 @@ Default pass list:
 | AfterOpaque (0) | `ScreenSpaceGIPass` *(opt-in)*: half-res bounce + AO → `scene * (1 - occlusion of its fill light) + bounce` | effects |
 | AfterOpaque (10) | `ScreenSpaceReflectionsPass` *(opt-in)*: half-res trace → premultiplied blend | effects |
 | Transparent (0) | `TransparentPass` (sorted back-to-front; water, lit once per pixel: §5.6a) | engine |
+| AfterOpaque (-99) | `WakePass`: the paths of hulls into two maps around the camera, which the water shaders read | effects |
+| AfterOpaque (91, 92) | `EffectSimulationPass`, `EffectVolumeSimulationPass`: particles and volumes of effect files move; the sun map of the smoke (`Renderer::setSunFilter`) | effects |
 | Transparent (50) | `VolumetricFogPass` (half-res raymarch, accumulated over frames → upsample+blend), placed after transparents so water is fogged | effects |
-| Transparent (52) | `FirePass`: after the fog, hazed by its own distance (`VolumetricFogPass::front`) | effects |
-| Transparent (53) | `ParticlePass`: the same | effects |
+| Transparent (51) | `EffectVolumePass`: smoke and fire of effect files, half-res raymarch settled over frames; writes its motion into the velocity texture | effects |
+| Transparent (54) | `EffectSpritePass`: all particles (effect files, `ParticleEmitter`, the flames of `Fire`), sorted together, hazed by their own distance (`VolumetricFogPass::front`), dimmed by the smoke in front of them (`EffectVolumePass::front`) | effects |
+| Transparent (55) | `FirePass`: the coals and heat haze of `Fire` | effects |
 | Transparent (60) | `UnderwaterPass`: only with the camera in water: fog, caustics and god rays of that body below the water line on the lens, the meniscus along it (docs/11-rivers.md section 15) | effects |
 | PostProcess (-10) | `DepthOfFieldPass` *(opt-in)*: half-res prep → gather → blend by CoC | effects |
 | PostProcess | `BloomPass` | effects |
@@ -1848,6 +1854,10 @@ SDL game controller is used. Bindings can be rebound at runtime
 
 Optional add-ons built only on public engine APIs:
 
+- Effect files ([31-effect-files.md](31-effect-files.md)): `EffectFile` (layers and modules, kinds of `EffectLayer` and
+  `EffectModule` in the `TypeRegistry`), `EffectInstance` (one playing, stepped on the CPU), `EffectPlayer` and `play()`.
+  `SpritePool` holds all their particles; `EffectSimulationPass` and `EffectSpritePass` move, cull, light, sort and draw
+  them on the GPU, through buffer addresses instead of descriptor sets, so a game's own module shader needs no layout.
 - `AtmospherePass`: analytic single-scattering sky (Rayleigh + Mie, tuned for
   warm sunsets), a sun disk, and volumetric clouds raymarched through a shell
   around the planet (the layer sinks to the horizon) using a CPU-generated 3D
@@ -2148,16 +2158,11 @@ Optional add-ons built only on public engine APIs:
     background taps are clamped to the centre's CoC; full-res composite with
     alpha = CoC. Cost at 1600×900 on Iris Xe: SSGI about 1.3 ms, SSR about
     0.3 ms, DOF about 1.2 ms.
-- `Fire` component and `FirePass`: procedural flames, no textures and no
-  simulation. Each fire is 1–8 vertical sheets turned around Y towards the
-  camera (each a little off-axis and offset, so they read as one volume),
-  bent downwind at the tips, plus a horizontal coal bed. The fragment shader
-  rises domain-warped value noise through a teardrop shape, tears the top
-  into tongues and colours the "heat" with a black-body-like ramp. Output is
-  additive HDR with soft depth fades, and bloom makes the glow. The
+- `Fire` component: flames, coals and heat haze. The flames are two sprite
+  layers of an effect made from its fields (`effectOf(const Fire&)`), drawn
+  with all other particles. `FirePass` draws the coal bed and the haze. The
   component's `flicker()` / `lightJitter()` drive a point light so the glow
-  and shadows follow the flames. Cost: about 8 noise lookups per pixel over a
-  few small quads.
+  and shadows follow the flames.
   - Heat haze (`Fire::haze`): after the flames, the pass copies only the
     screen rectangle the fires' haze boxes project to (`FireHazeCopy`), then
     draws one camera-facing sheet above each fire (`fire_haze.frag`). It
@@ -2165,20 +2170,18 @@ Optional add-ons built only on public engine APIs:
     (so it shrinks with distance). It is masked at the sheet's edges and
     never pulls in pixels from in front of the hot air. The flame tips are in
     the copy, so they shimmer too.
-- `ParticleEmitter` component (CPU simulation) and `ParticlePass`
-  (instanced camera-facing or velocity-stretched quads, alpha/additive).
-  - Each particle is tested against the camera's view before sorting, so those
-    out of it cost no more than that and don't count towards `kMaxInstances`.
-    (They are still simulated.) `FirePass` tests a box around each fire, its
-    heat haze included.
+- `ParticleEmitter` component: one stream of particles with plain fields. They
+  live in the pool of the effect files (`SpritePool`,
+  [31-effect-files.md](31-effect-files.md)): the CPU only says how many are born.
   - Streaks stretch along the actual motion, wind drift included, so rain
     slants in the wind.
-  - With `collide`, each particle casts one physics ray along its motion at
-    spawn and dies at the hit height, so roofs, rocks and crates stop rain.
-    The weather's rain enables this.
+  - With `collide`, particles die on what the camera sees. Where it can't tell,
+    the top-down depth map of `RendererSettings::skyVisibility` decides, so
+    roofs out of the picture stop rain too. The weather's rain enables this.
   - It is a scene type (`registerTypes`, `Vfx.cpp`): its settings are fields
-    in scene files and the inspector. `prewarm` steps it ahead on its first
-    update.
+    in scene files and the inspector. `prewarm` starts it as if it had been
+    running. `effectOf()` turns one into an effect file, as the button in the
+    editor's inspector does.
 - `ColorGradingPass` *(opt-in)*: HDR → exposure (the composite's, so
   adaptation and lightning apply), white balance (LMS), colour filter, log
   contrast, saturation/vibrance, then one of 8 tonemappers (ACES fitted/Hill,
@@ -2236,7 +2239,7 @@ Optional add-ons built only on public engine APIs:
 - Global shader param convention (`vfx::GlobalSlot`, `vfx.glsl`):
   `[0]` wind (xy dir, z strength, w gust), `[1]` weather (x wetness, y rain,
   z cloud coverage, w fog multiplier), `[2]` direction towards the sun + illuminance,
-  `[3]` sun radiance after the atmosphere.
+  `[3]` sun radiance after the atmosphere, `[8]`, `[9]` the wake maps' windows and indices.
 
 ## 11. Demo game (sandbox)
 
@@ -2250,6 +2253,7 @@ Savanna is a game project (docs/29-game-projects.md): `game.veproject`, `assets/
 | `DayNight.*` | Two shadowed directional lights, sunlight coloured by `AtmospherePass::sunTransmittance` |
 | `Building.*` | Building kit on the engine's prefabs + placement: `BuildPiece` (14 kinds x materials, doors / windows as fittings snapping into wall openings, `DoorHinge` (Use, saved), mesh / colliders / snap points / placement boxes from code; the kit is `assets/prefabs/building/*.prefab` + `building/catalogue.json`), `Builder` (build mode B: ghost, snap, fit, place, remove, navmesh rebuild) |
 | `Props.*` | Campfire/torches (`vfx::Fire` flames driving flickering point shadows, smoke/spark particles, 3D audio), collectibles (`destroy()`, one-shot audio), water shader reading SceneDepth + the sky LUT |
+| `Wildfire.*` | Fire that spreads over the grass: fuel from the grass layers, wind, slope and rain, burns, regrowth, saving and replication are all the game's; `vfx::AreaEffect` only shows it (G lights one) |
 | `Hud.*` | HUD (ve::ui canvas: health / stamina, hotbar, clock, prompts), save / load of progress, controls file (`ve::save::readConfig` / `writeConfig`) |
 | `SceneLookup.hpp`, `Footsteps.hpp` | Cached by-id lookups (`localPlayer`, `findCached<T>`: no per-frame scene scans or name lookups), footstep sound by surface for the player and villagers |
 | `Pickups.*` | About 3,500 stones and sticks in one `ve::ProxySet` (deterministic scatter), promoted near the player into `Interactable` pickups that go into the inventory |

@@ -431,9 +431,11 @@ public:
     // --- Assets (EditorAssetFiles.cpp) --------------------------------------------
     /// Adds an asset to the scene at `position` (one undo step), and selects it: a model
     /// (a ModelInstance), a prefab (a linked instance), a sound (an
-    /// AudioSource), an image (a decal projecting it down). Null for files
-    /// that can't be placed (materials, data files, scenes).
+    /// AudioSource), an image (a decal projecting it down), a data file that a component uses
+    /// (AssetTypeInfo::component). Null for files that can't be placed (materials, other data files, scenes).
     GameObject* placeAsset(const std::string& path, const glm::vec3& position);
+    /// Whether placeAsset() makes something of this kind of file.
+    static bool canPlace(const std::string& path);
     /// Lists the asset files again; it also does so by itself every 5 s while
     /// somebody asks for them (assetFiles(), listAssets()). A worker reads the folders, so this
     /// returns at once and the new list appears some frames later, in Edit

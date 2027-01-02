@@ -102,6 +102,8 @@ if(NOT VE_PACKAGE)
     set(CMAKE_CXX_FLAGS_GAMEDEV "/Od /Z7")
     set(CMAKE_SHARED_LINKER_FLAGS_GAMEDEV "/DEBUG /INCREMENTAL:NO")
 endif()
+# (The last one found is remembered: another checkout's engine, if its editor had the project open before.)
+unset(VulkanEngine_DIR CACHE)
 find_package(VulkanEngine CONFIG REQUIRED PATHS "${VE_SDK_BUILD_DIR}" NO_DEFAULT_PATH)
 add_compile_options(/bigobj)
 

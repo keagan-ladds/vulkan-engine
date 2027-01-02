@@ -9,6 +9,7 @@
 #include "Props.hpp"
 #include "SavannaLayout.hpp"
 #include "SceneLookup.hpp"
+#include "Wildfire.hpp"
 
 #include <ve/world/WorldStreamer.hpp>
 #include <ve/gameplay/Interaction.hpp>
@@ -61,6 +62,7 @@ Player::Player() : GameObject("Player")
     in.bindAction("Shoot", ve::GamepadButton::LeftShoulder);
     in.bindAction("Torch", Key::T);
     in.bindAction("Torch", ve::GamepadButton::DPadDown);
+    in.bindAction("LightFire", Key::G);
     // Gamepad (Xbox layout): left stick moves, right stick looks.
     in.bindAction("Jump", ve::GamepadButton::A);
     in.bindAction("Use", ve::GamepadButton::X);
@@ -338,6 +340,11 @@ void Player::update(float)
 
     if (in.actionPressed("Throw") && !Builder::building(scene())) throwRock(); // RMB removes pieces while building
     if (in.actionPressed("Shoot")) shoot();
+    if (in.actionPressed("LightFire")) { // the grass a few steps ahead
+        const glm::vec3 d = lookDirection();
+        const glm::vec2 ahead = glm::length(glm::vec2(d.x, d.z)) > 1e-3f ? glm::normalize(glm::vec2(d.x, d.z)) : glm::vec2(0.0f, -1.0f);
+        if (auto* fire = scene().findFirst<Wildfire>()) fire->light(transform().position() + glm::vec3(ahead.x, 0.0f, ahead.y) * 2.5f);
+    }
     if (m_testShots > 0 && time().time > 1.0f) {
         // (test hook) a spread of shots around the view centre, all at once
         std::mt19937 spread(99);

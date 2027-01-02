@@ -5,6 +5,7 @@
 //    -> clear shallows, murky depths, foam on the shore
 //  - samples the atmosphere's SkyViewLUT through the bindless table
 //    (material textures[0]) for sky reflections
+//  - ripples, foam and wakes (vfxWaterSim; textures[1]: the foam sheet)
 //  - reacts to rain (VFX_WEATHER.y) with ripples
 //  - with hardware ray tracing (its .rt variant), reflects the scene: trees,
 //    huts, the far shore, fires at night (a ray per pixel, shaded from the
@@ -46,7 +47,8 @@ void main()
         grad += (vec2(dFdx(rp), dFdy(rp)) * 40.0) * rain;
     }
     float strength = m.params[2].w * (1.0 + rain * 2.0);
-    vec3 N = normalize(vec3(-grad.x * strength, 1.0, -grad.y * strength));
+    vec4 sim = vfxWaterSim(inWorldPos.xz); // ripples, foam and wakes, as on rivers and lakes
+    vec3 N = normalize(vec3(-grad.x * strength - sim.x, 1.0, -grad.y * strength - sim.y));
 
     if (frame.cameraPosition.y < inWorldPos.y) {
         // From below (the camera is under the plane): a mirror of the water
@@ -70,9 +72,9 @@ void main()
     // Body colour: shallow -> deep with distance travelled through the water.
     float absorb = 1.0 - exp(-depth * m.params[2].x);
     vec3 body = mix(m.params[1].rgb, m.params[0].rgb, absorb);
-    VeSurface s = veDefaultSurface(inWorldPos, vec3(0, 1, 0), body);
-    s.roughness = 1.0;
-    vec3 lit = veEvaluateLighting(s);
+    vec3 black, whiteLit; // (a rough surface facing up: the water's body and the foam on it)
+    veEvaluateMatte(inWorldPos, vec3(0, 1, 0), black, whiteLit);
+    vec3 lit = mix(black, whiteLit, body);
 
     // Reflection of the sky + a sharp sun glint.
     float fresnel = min(0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0), 0.65);
@@ -101,6 +103,16 @@ void main()
     // Foam where the water is very shallow.
     float foam = smoothstep(0.25, 0.0, depth) * m.params[2].y * (0.6 + 0.4 * h0);
     vec3 color = mix(lit, reflection, fresnel) + foam * frame.ambientSky.rgb * 0.8;
+    // What moved through it or fell in leaves bubbles (the foam sheet), and the water under fresh ones is full of air.
+    vec2 tilt = vec2(0.0);
+    float white = 1.0;
+    float bubbles = vfxFoam(m.textures[1], inWorldPos.xz, dFdx(inWorldPos.xz), dFdy(inWorldPos.xz), sim.z + sim.w, tilt, white);
+    float aerated = clamp(sim.w * 0.8 + sim.z * 0.2, 0.0, 0.6);
+    color = mix(color, mix(black, whiteLit, mix(vec3(0.6), m.params[1].rgb * 2.0, 0.45)), aerated * (1.0 - fresnel));
+    bubbles = clamp(bubbles * mix(0.3, 1.0, white), 0.0, 1.0);
+    vec3 domes = mix(black, whiteLit, 0.6 * mix(0.72, 1.0, white)) * (1.0 + 0.5 * dot(tilt, VFX_SUN.xz));
+    color = mix(color, domes, bubbles);
+    foam = max(foam, max(bubbles, aerated));
     float alpha = clamp(absorb * 0.85 + fresnel + foam, 0.0, 1.0);
     alpha *= smoothstep(0.0, 0.08, depth); // soft edge where water meets land
     outColor = vec4(color, alpha);

@@ -32,6 +32,7 @@
 #include <glm/glm.hpp>
 
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace ve {
@@ -144,6 +145,23 @@ public:
 private:
     float m_submerged = 0.0f;
 };
+
+class Scene;
+
+/// The water at a point of the world: a river, a lake, the sea (Terrain::water) or a plane of it
+/// (WaterSurface::setPlane), the higher of them where there are two. Main thread.
+WaterSample waterAt(const Scene& scene, float x, float z);
+
+/// Where something went into the water (waterCrossing).
+struct WaterHit {
+    glm::vec3 point{0.0f};  ///< Where, on the surface (world).
+    float distance = 0.0f;  ///< From the start of the path (m).
+    WaterSample water;      ///< The water there.
+};
+/// Where a straight path first goes into water from above: a shot, a throw, a fall. What stands in its way isn't looked
+/// at: if a raycast along it hits something nearer, that was hit first. Main thread.
+/// @return nothing if it meets none, or starts under water
+std::optional<WaterHit> waterCrossing(const Scene& scene, const glm::vec3& from, const glm::vec3& to);
 
 class TypeRegistry;
 /// Registers WaterDisturber and Buoyancy with reflection (the Engine does at startup).

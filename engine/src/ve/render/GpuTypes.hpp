@@ -31,7 +31,7 @@ constexpr uint32_t kMaxShadowViews = 128; ///< directional cascades + 6 per shad
 constexpr uint32_t kSkyVisibilityView = kMaxShadowViews - 1; ///< LightBuffer::shadowViews index of the top-down sky visibility map
 constexpr uint32_t kProbeCaptureView = kMaxShadowViews - 2; ///< LightBuffer::shadowViews index of the reflection probe cube face captured this frame
 constexpr uint32_t kMaxMaterials = 4096;
-constexpr uint32_t kGlobalParamCount = 8;
+constexpr uint32_t kGlobalParamCount = 16;
 constexpr uint32_t kInvalidIndex = 0xFFFFFFFFu;
 /// Decals (DecalProjector, DecalSystem): the nearest kMaxDecals in view are
 /// binned into the same clusters as the point lights (16-bit indices, 2 per uint).
@@ -126,6 +126,14 @@ struct FrameGlobals {
     /// (the backbuffer holds multiples of the latter), z = 1 on an HDR display
     /// (DisplayEncodePass follows), 0 on others; w unused.
     glm::vec4 display{1.0f, 1.0f, 0.0f, 0.0f};
+    /// What thins the sun's light on its way (Renderer::setSunFilter): world position (xyz, 1) to the map's u (x), v (y)
+    /// and metres along the light (z), one row each.
+    glm::vec4 sunFilter[3]{};
+    glm::vec4 groundTint[4]{}; ///< What areas do to the ground's look (Renderer::setGroundLook): rgb = a colour, w = how much of it.
+    glm::vec4 groundGlow[4]{}; ///< rgb = the light it gives off, w = how high grass stands (1 = as ever).
+    glm::vec4 groundLookWindow{0.0f}; ///< xy = the middle of its map (world x, z), z = its width (m), w unused.
+    glm::uvec4 groundLookMap{~0u}; ///< x = its map (bindless index; a strength per channel), ~0 = none; yzw unused.
+    glm::uvec4 sunFilterMap{~0u}; ///< x = its map (bindless index), ~0 = none; yzw unused.
 };
 
 /// A directional light as shaders see it (LightBuffer).

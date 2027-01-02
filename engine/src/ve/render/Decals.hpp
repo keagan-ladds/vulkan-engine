@@ -46,6 +46,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -126,6 +127,11 @@ public:
     void remove(Handle handle);  ///< Removes a decal now (an old handle is ignored).
     void clear();                ///< Removes every decal.
     void setTransform(Handle handle, const glm::mat4& world); ///< e.g. a decal stuck to a moving object
+    void setLook(Handle handle, const Decal& decal);          ///< Changes what it looks like (a pool that dries).
+    /// Sticks a decal to an object: it moves along from where it is now, and goes when the object is destroyed.
+    /// @param object GameObject::id()
+    /// @param objectWorld its world matrix now
+    void follow(Handle handle, uint64_t object, const glm::mat4& objectWorld);
     /// Default 512. Shrinking drops the oldest.
     void setCapacity(uint32_t capacity);
     uint32_t capacity() const { return m_capacity; } ///< Decals kept at most.
@@ -140,9 +146,13 @@ public:
         float lifetime = 0.0f;     ///< Seconds before it fades (0 = until replaced or removed).
         float fadeOut = 1.0f;      ///< Seconds the fade takes.
         uint64_t serial = 0;    ///< spawn order (handle); 0 = free slot
+        uint64_t parent = 0;    ///< follow(): the id of the object it sticks to (0: none).
+        glm::mat4 local{1.0f};  ///< follow(): its box in the object's space.
     };
-    /// Expires finished decals; `time` = game time in seconds.
-    void update(float time);
+    /// Where an object is now, by id: its world matrix, or null once it's gone.
+    using FindObject = std::function<const glm::mat4*(uint64_t id)>;
+    /// Expires finished decals and moves those that follow an object; `time` = game time in seconds.
+    void update(float time, const FindObject& find);
     const std::vector<Entry>& entries() const { return m_entries; } ///< Every slot (dead ones included).
     /// Lifetime fade of an entry at `time` (1 = fully visible).
     static float lifeFade(const Entry& e, float time);

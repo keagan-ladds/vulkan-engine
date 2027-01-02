@@ -418,6 +418,7 @@ private:
             if (m_wait == 20) shot("error");
             if (m_wait < 24) return;
             std::filesystem::remove(codeFile("Broken.cpp"));
+            otherEngine();
             write("Spin.cpp", read(codeFile("Spin.cpp")) + "\n");
             next();
             break;
@@ -435,6 +436,20 @@ private:
         }
         default: break;
         }
+    }
+
+    /// Leaves the build folder as the editor of another checkout would: CMake remembers that engine.
+    void otherEngine()
+    {
+        const auto out = m_session.project().generated() / "build" / "out", other = out / "other-engine";
+        std::filesystem::create_directories(other);
+        std::ofstream(other / "VulkanEngineConfig.cmake") << "message(FATAL_ERROR \"the engine of another checkout\")\n";
+        std::string cache = read(out / "CMakeCache.txt");
+        const size_t at = cache.find("VulkanEngine_DIR:PATH=");
+        check("CMake remembers an engine", at != std::string::npos);
+        if (at == std::string::npos) return;
+        cache.replace(at, cache.find('\n', at) - at, "VulkanEngine_DIR:PATH=" + other.generic_string());
+        std::ofstream(out / "CMakeCache.txt", std::ios::binary) << cache;
     }
 
     void faults()

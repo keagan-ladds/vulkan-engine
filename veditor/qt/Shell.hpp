@@ -74,6 +74,7 @@ struct Panel {
     bool closable = true;     ///< Whether the user can close it.
     QSize size{560, 640};     ///< Of an Area::Window, the first time.
     std::vector<OwnCommand> commands; ///< What is different while it has the keyboard.
+    std::string opens;        ///< The extension of the asset files that are edited in it instead of the Asset panel, ".effect" ("" = none). Several panels can share one.
 };
 
 /// Something the user can do: a menu item, with a shortcut and a place on the toolbar if it has them.
@@ -137,6 +138,9 @@ public:
 
     /// The contents of a panel, or null.
     QWidget* panel(const QString& id) const;
+    /// Brings the panels to the front that an asset file is edited in (Panel::opens, or the Asset panel).
+    /// @param path an asset path
+    void showEditorOf(const std::string& path);
     /// Opens a panel and brings it to the front.
     void showPanel(const QString& id);
     /// Whether a panel can be seen: open, and not behind another tab.
@@ -239,6 +243,8 @@ void goToAsset(Shell& shell, const std::string& path, const QWidget* from = null
 void addCode(Shell& shell);
 /// A material's, biome's or plant's values (AssetEditorPanel.cpp).
 void addAssetEditor(Shell& shell);
+/// The effect editor: an effect file's layers on a timeline, and their values (EffectPanel.cpp).
+void addEffects(Shell& shell);
 /// What the mouse does in the view with a terrain, foliage, a spline (ToolsPanel.cpp).
 void addTools(Shell& shell);
 /// A river's heights from its source to its mouth (RiverPanel.cpp).
