@@ -71,13 +71,13 @@ void Editor::updateSpread(float dt)
         m_spread = std::exchange(m_spreadNext, nullptr);
         terrain->setOverlay(Texture::create2D(m_engine->renderer(), kSide, kSide, VK_FORMAT_R8G8B8A8_SRGB, m_spread->pixels.data(), m_spread->pixels.size(), false,
                                               SamplerType::LinearClamp, "Editor: where it grows"), m_spread->area);
-        m_spreadStatus = m_spread->share <= 0.0f ? "Nowhere in the part shown" : m_spread->share < 0.001f ? "Less than 0.1% of the part shown" : std::format("{:.1f}% of the part shown", m_spread->share * 100.0f);
+        m_spreadStatus = m_spread->share <= 0.0f ? "Doesn't occur in the area shown" : m_spread->share < 0.001f ? "Covers less than 0.1% of the area shown" : std::format("Covers {:.1f}% of the area shown", m_spread->share * 100.0f);
     }
     // (A changed file reaches the plants a moment later: they look four times a second.)
     if (m_spreadNext || (m_spread && m_spread->key == key) || m_spreadSettled < 0.6f || m_engine->worldEditsHeld()) return;
     const auto value = terrain->spread(want->what, want->name);
     if (!value) {
-        m_spreadStatus = "Not on this terrain";
+        m_spreadStatus = "This terrain doesn't use it.";
         if (m_spread) terrain->setOverlay(nullptr, {});
         m_spread.reset();
         return;
@@ -107,7 +107,7 @@ void Editor::updateSpread(float dt)
         },
         jobs::Lane::Background);
     m_spreadNext = std::move(work);
-    if (!m_spread) m_spreadStatus = "Working it out...";
+    if (!m_spread) m_spreadStatus = "Calculating...";
 }
 
 } // namespace ve

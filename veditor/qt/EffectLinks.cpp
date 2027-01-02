@@ -35,9 +35,9 @@ template <class T>
 QWidget* toEffectButton(Shell& shell, const std::vector<ve::GameObject*>& objects)
 {
     if (objects.size() != 1) return nullptr;
-    auto* button = new QPushButton("Turn into an effect file");
+    auto* button = new QPushButton("Convert to effect file");
     button->setObjectName("toEffect");
-    button->setToolTip("Makes an effect file that looks nearly the same, and plays it here instead");
+    button->setToolTip("Creates an effect file that looks nearly the same and uses it here.");
     QObject::connect(button, &QPushButton::clicked, &shell, [&shell] {
         ve::Editor& ed = shell.editor();
         ve::GameObject* o = ed.selected();
@@ -53,7 +53,7 @@ QWidget* toEffectButton(Shell& shell, const std::vector<ve::GameObject*>& object
         auto& player = o->addComponent<vfx::EffectPlayer>();
         player.persistent = true;
         player.effect = path;
-        ed.endChange("Turn into an effect file");
+        ed.endChange("Convert to effect file");
         ed.openAsset(path);
     }, Qt::QueuedConnection); // (the inspector makes its rows, and this button, again)
     return button;

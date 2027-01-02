@@ -713,7 +713,7 @@ with docs, CHANGELOG and a test.
    bodies thinly while editing. The point inspector has ranges, tooltips and
    the resulting values for the channels, `lock` as a checkbox, Alt+click /
    **Select all** to edit several points, and a **Joins** section with
-   **Unjoin**. `riverProfileView(td, id)` (`RiverProfileView`: ground before
+   **Disconnect**. `riverProfileView(td, id)` (`RiverProfileView`: ground before
    carving via `TerrainData::groundBeforeWater`, surface, bed, speed, grade,
    locks with wanted / held heights, deep cuts) feeds the River profile
    window (cached per snapshot; drag locks, double-click selects a point,

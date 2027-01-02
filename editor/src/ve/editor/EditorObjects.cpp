@@ -101,7 +101,7 @@ void Editor::makePersistent(GameObject& o)
     for (const auto& c : o.components()) {
         if (plain && !c->isRemoved() && TypeRegistry::get().of(*c)) c->persistent = true;
     }
-    endEdit("Make persistent");
+    endEdit("Keep " + o.name() + " in scene");
 }
 
 void Editor::moveUnder(const std::vector<uint64_t>& ids, GameObject* target)
@@ -124,8 +124,8 @@ void Editor::moveUnder(const std::vector<uint64_t>& ids, GameObject* target)
     if (moving.empty()) return;
     beginMultiEdit(moving);
     for (GameObject* m : moving) m->setParent(target, true);
-    const std::string what = moving.size() == 1 ? moving[0]->name() : std::to_string(moving.size()) + " objects";
-    endMultiEdit((target ? "Parent " : "Unparent ") + what);
+    const std::string what = moving.size() == 1 ? moving[0]->name() : counted(moving.size(), "object");
+    endMultiEdit("Move " + what + (target ? " under " + target->name() : " to top level"));
 }
 
 void Editor::applyPrefab(GameObject& root)
@@ -134,21 +134,21 @@ void Editor::applyPrefab(GameObject& root)
     if (!pi) return;
     const size_t others = prefab::instancesOf(m_engine->scene(), pi->prefab).size() - 1;
     const std::string path = pi->prefab;
-    showStatus(prefab::applyToPrefab(root) ? "Applied to " + path + " (" + std::to_string(others) + " other instance(s) updated)"
-                                           : "Prefab: can't write " + path, 4.0f);
+    showStatus(prefab::applyToPrefab(root) ? "Saved the changes to " + path + (others ? " and updated " + counted(others, "other instance") : "")
+                                           : failureText("save " + path, "the file can't be written"), 4.0f);
 }
 
 void Editor::revertPrefab(GameObject& root)
 {
     const ObjectState before = snapshot(root.id());
-    if (GameObject* n = prefab::revert(root)) pushUndo({"Revert to prefab", {before}, {snapshot(n->id())}});
+    if (GameObject* n = prefab::revert(root)) pushUndo({"Revert " + n->name() + " to prefab", {before}, {snapshot(n->id())}});
 }
 
 void Editor::unpackPrefab(GameObject& root)
 {
     const ObjectState before = snapshot(root.id());
     prefab::unpack(root);
-    pushUndo({"Unpack prefab", {before}, {snapshot(root.id())}});
+    pushUndo({"Unpack " + root.name(), {before}, {snapshot(root.id())}});
 }
 
 void Editor::beginChange()
@@ -170,7 +170,7 @@ void Editor::addComponent(const TypeInfo& type)
     beginChange();
     for (GameObject* o : selection())
         if (o->persistent) o->scene().guardHook(nullptr, "constructor", [&] { type.addTo(*o)->persistent = true; });
-    endChange("Add " + type.name);
+    endChange("Add " + nameInText(type));
 }
 
 } // namespace ve

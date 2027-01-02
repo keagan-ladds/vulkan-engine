@@ -237,16 +237,22 @@ void registerWake()
 {
     ve::TypeRegistry::get().add<WaterWake>("WaterWake", [](ve::TypeBuilder<WaterWake>& t) {
         using W = WaterWake;
-        t.category("Effects");
-        t.field("length", &W::length).range(0.2f, 400.0f).speed(0.05f).tooltip("The hull's, at the water line (m).").header("Hull");
-        t.field("width", &W::width).range(0.1f, 80.0f).speed(0.02f).tooltip("The hull's, at the water line (m).");
-        t.field("offset", &W::offset).speed(0.01f).tooltip("From the object to the hull's middle at the water line (m).");
-        t.field("waves", &W::waves).range(0.0f, 4.0f).speed(0.01f).tooltip("How high the waves are.").header("Wake");
-        t.field("foam", &W::foam).range(0.0f, 2.0f).speed(0.01f).tooltip("How much foam it leaves.");
-        t.field("lasts", &W::lasts).range(1.0f, 60.0f).speed(0.1f).tooltip("Seconds until the foam is gone.");
-        t.field("spray", &W::spray).assets(".effect").tooltip("An effect that repeats, at the bow, stronger with speed.").header("Spray");
-        t.field("sprayFrom", &W::sprayFrom).range(0.0f, 60.0f).speed(0.05f).tooltip("Speed at which it begins (m/s).");
-        t.field("sprayFull", &W::sprayFull).range(0.1f, 80.0f).speed(0.05f).tooltip("Speed at which it has its full strength (m/s).");
+        t.category("Effects").about("The waves, foam and spray a boat leaves as it moves through water. The object's bow points along -Z.");
+        t.field("length", &W::length).range(0.2f, 400.0f).speed(0.05f).unit("m")
+            .tooltip("Length of the hull at the water line. Longer hulls make longer waves.").header("Hull");
+        t.field("width", &W::width).range(0.1f, 80.0f).speed(0.02f).unit("m")
+            .tooltip("Width of the hull at the water line. Wider hulls make higher waves and a wider band of foam.");
+        t.field("offset", &W::offset).speed(0.01f).unit("m").tooltip("Middle of the hull at the water line, measured from the object.");
+        t.field("waves", &W::waves).range(0.0f, 4.0f).speed(0.01f).label("Wave height")
+            .tooltip("Multiplies the height of the waves. 0 is none.").header("Wake");
+        t.field("foam", &W::foam).range(0.0f, 2.0f).speed(0.01f).tooltip("How much foam the hull leaves. 0 is none.");
+        t.field("lasts", &W::lasts).range(1.0f, 60.0f).speed(0.1f).label("Foam lifetime").unit("s").tooltip("Time until the foam is gone.");
+        t.field("spray", &W::spray).assets(".effect").label("Spray effect")
+            .tooltip("A looping effect played at the bow, stronger with speed. Empty is none.").header("Spray");
+        t.field("sprayFrom", &W::sprayFrom).range(0.0f, 60.0f).speed(0.05f).label("Spray starts at").unit("m/s")
+            .tooltip("Speed through the water at which the spray begins.");
+        t.field("sprayFull", &W::sprayFull).range(0.1f, 80.0f).speed(0.05f).label("Full spray at").unit("m/s")
+            .tooltip("Speed through the water at which the spray has its full strength.");
     });
 }
 

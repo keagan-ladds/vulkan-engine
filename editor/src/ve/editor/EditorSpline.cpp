@@ -370,24 +370,24 @@ Editor::SplineChannel Editor::splineChannel(const Spline& spline, size_t index)
     if (!river && !lake) return c;
     if (c.name == "depth") {
         c.max = 10.0f;
-        c.tooltip = "Water depth here, times the river's depth (0.2 = a ford).";
+        c.tooltip = "Multiplies the water's depth at this point. 0.2 makes a ford.";
         if (river) c.base = river->depth;
     } else if (c.name == "bank") {
         c.max = 20.0f;
-        c.tooltip = "How far the banks blend into the land here, times bankFalloff (2 = a wide, gentle valley).";
+        c.tooltip = "Multiplies the width of the banks at this point. 2 makes a wide, gentle valley.";
         c.base = river ? river->bankFalloff : lake->bankFalloff;
     } else if (c.name == "noise") {
         c.max = 10.0f;
-        c.tooltip = "How far the shoreline wanders here, times edgeNoise (0 = a clean edge: a weir, a bridge).";
+        c.tooltip = "Multiplies the shoreline roughness at this point. 0 makes a clean edge, such as at a weir or bridge.";
         c.base = river ? river->edgeNoise : lake->edgeNoise;
     } else if (c.name == "speed") {
         c.max = 10.0f;
-        c.tooltip = "Surface speed here, times the speed from depth and slope (or flowSpeed).";
+        c.tooltip = "Multiplies the speed of the water at this point.";
         c.unit = "m/s";
         if (river && river->flowSpeed > 0.0f) c.base = river->flowSpeed;
     } else if (c.name == "lock" && river) {
         c.toggle = true;
-        c.tooltip = "Hold the water at this point's height: a weir, or a level to keep. Drag it up / down in the profile window.";
+        c.tooltip = "Holds the water at this point's height, like a weir. Drag it up or down in the river profile.";
     }
     return c;
 }
@@ -465,7 +465,7 @@ void Editor::unjoinRiver(River& river, bool mouth)
 {
     beginEdit(river);
     (mouth ? river.joinsInto : river.branchesFrom) = ObjectRef<>();
-    endEdit("Unjoin river");
+    endEdit("Disconnect river");
 }
 
 void Editor::removeSelectedSplinePoint(Spline& spline)

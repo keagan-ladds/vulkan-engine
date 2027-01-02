@@ -315,7 +315,7 @@ def check_mcp(env):
         c.call("undo", redo=True)
         expect("redo brings it back", light()["intensity"] == 5)
         c.call("select", objects=[lamp])
-        shown = [k for k in c.call("panel_read", panel="inspector")["controls"] if isinstance(k, dict) and k.get("label") == "Intensity"]
+        shown = [k for k in c.call("panel_read", panel="inspector")["controls"] if isinstance(k, dict) and k.get("label") == "Brightness"]
         expect("the inspector shows it", len(shown) == 1 and shown[0]["value"] == 5, str(shown))
         c.call("panel_act", panel="inspector", control=shown[0]["id"], value=7)
         expect("a panel's field changes it, undoable", light()["intensity"] == 7 and c.call("undo") and light()["intensity"] == 5)
@@ -455,8 +455,8 @@ def check_mcp_allowed(env):
     expect("it ends when the agent has gone", ends(folder, 60))
     with Client(vemcp, folder, e) as c:
         asked = c.call("editor_start", headless=True).get("dialog", {})
-        expect("what it hadn't saved is offered the next time", "Open them" in asked.get("buttons", []), str(asked))
-        c.call("dialog", press="Open them")
+        expect("what it hadn't saved is offered the next time", "Restore" in asked.get("buttons", []), str(asked))
+        c.call("dialog", press="Restore")
         c.call("wait", until="loaded")
         expect("and is there", c.call("scene_read", search="Unsaved")["found"] == 1)
         c.call("command_run", id="exit")

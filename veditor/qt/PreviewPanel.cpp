@@ -118,24 +118,25 @@ public:
         m_picture = new Picture;
         m_variant = new QComboBox;
         m_variant->setObjectName("previewVariant");
-        m_variant->setToolTip("Which of its variants: a plant picks one at random for each place");
+        m_variant->setToolTip("Variant to show. In a scene, each plant uses one at random.");
         m_level = new QComboBox;
         m_level->setObjectName("previewLevel");
-        m_level->setToolTip("By distance: the level the game draws that far away. Or one level at any distance, to compare them.");
+        m_level->setToolTip("Level of detail to show. By distance uses the one the game would draw.");
         for (QComboBox* b : {m_variant, m_level}) b->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         m_slider = new QSlider(Qt::Horizontal);
         m_slider->setRange(0, kSliderSteps);
-        m_slider->setToolTip("How far away it is (the wheel over the picture too)");
+        m_slider->setToolTip("Distance from the camera. You can also scroll over the picture.");
         m_distance = new NumberBox(0.1);
         m_distance->setObjectName("previewDistance");
         m_distance->setRange(0.01, 100000.0);
-        m_distance->setSuffix(" m");
-        m_enlarge = new QCheckBox("Enlarge");
+        m_distance->setDecimals(2);
+        m_distance->setUnit("m");
+        m_enlarge = new QCheckBox("Fit to view");
         m_enlarge->setObjectName("previewEnlarge");
-        m_enlarge->setToolTip("Fills the window with it however far away it is, to look closely at a level where it takes over");
+        m_enlarge->setToolTip("Magnifies the model to fill the window, to inspect a distant level up close.");
         m_wireframe = new QCheckBox("Wireframe");
         m_wireframe->setObjectName("previewWireframe");
-        m_wireframe->setToolTip("Draws the triangles' edges over it, in the colours View > Wireframe has for each level");
+        m_wireframe->setToolTip("Shows the triangles, in a different color for each level.");
         m_wireframe->setEnabled(shell.engine().renderer().device().features().fillModeNonSolid);
         m_info = new QLabel;
         m_info->setObjectName("previewInfo");
@@ -244,7 +245,7 @@ private:
         ve::Engine& engine = m_shell.engine();
         const std::string models = modelsOf(m_path);
         if (models.empty()) {
-            m_picture->message = "It has no model: grass without one is drawn as blades, which only the scene shows.";
+            m_picture->message = "This grass has no model. Its blades are only visible in a scene.";
             return;
         }
         ve::LodModel model = ve::loadLodModel(engine.assets(), models);
@@ -276,10 +277,10 @@ private:
         // (A scene of its own, as ui::renderPrefabIcon does: nothing else sees its objects.)
         ve::Scene scene;
         ve::GameObject* root = ve::prefab::instantiate(scene, m_path);
-        if (!root) throw std::runtime_error("The prefab can't be loaded");
+        if (!root) throw std::runtime_error("This prefab can't be loaded.");
         for (int pass = 0; pass < 4; ++pass) scene.startPending(); // (start() may make children)
         m_parts = ve::ui::iconParts(*root);
-        if (m_parts.empty()) m_picture->message = "Nothing in this prefab has a mesh.";
+        if (m_parts.empty()) m_picture->message = "This prefab has no visible objects.";
     }
 
     const Variant* variant() const
@@ -316,8 +317,9 @@ private:
         setDistance(keepView ? m_camera.distance : m_radius * 2.2f);
     }
 
-    static QString levelName(const Variant& v, size_t i) { return v.impostor && i + 1 == v.levels.size() ? QString("Impostor") : QString("LOD%1").arg(i); }
-    /// The share of half the screen's height it covers that far away, as the game decides by (instance_cull.comp).
+    static QString levelName(const Variant& v, size_t i) { return v.impostor && i + 1 == v.levels.size() ? QString("Impostor") : QString("LOD %1").arg(i); }
+    /// The share of the view's height it fills that far away, as the game decides by (instance_cull.comp: its radius in
+    /// half the height, which is its diameter in the whole height).
     float screenSize(float distance) const
     {
         return m_radius / std::tan(glm::radians(kFov) * 0.5f) / std::max(distance, 1e-3f) * m_shell.engine().renderer().settings().lodBias;
@@ -375,14 +377,19 @@ private:
     /// The levels, each with what it costs and how far it reaches; the one shown stands out.
     QString levels(const Variant& v, size_t shown) const
     {
-        QString text = QString("Covers %1 of half the screen's height").arg(std::min(screenSize(m_camera.distance), 9.99f), 0, 'f', 3);
+        const auto metres = [](float m) { // ("16.1", "16")
+            const QString s = QString::number(double(m), 'f', 1);
+            return s.endsWith(".0") ? s.chopped(2) : s;
+        };
+        QString text = QString("Fills %1% of the view height").arg(int(std::lround(std::min(screenSize(m_camera.distance), 1.0f) * 100.0f)));
         for (size_t i = 0; i < v.levels.size(); ++i) {
-            QString line = levelName(v, i) + (v.impostor && i + 1 == v.levels.size() ? QString(": a card with pictures of it, %L1 triangles").arg(v.levels[i].mesh->indexCount() / 3) : QString(": %L1 triangles").arg(v.levels[i].mesh->indexCount() / 3));
-            if (i + 1 < v.levels.size()) line += QString(", until %1 m (%2)").arg(switchDistance(v, i), 0, 'f', 1).arg(v.levels[i].screenSize, 0, 'f', 3);
-            else line += i ? ", beyond that" : ", at any distance";
+            const uint32_t triangles = uint32_t(v.levels[i].mesh->indexCount() / 3);
+            QString line = levelName(v, i) + QString(triangles == 1 ? ": %L1 triangle" : ": %L1 triangles").arg(triangles);
+            if (i + 1 < v.levels.size()) line += QString(", up to %1 m").arg(metres(switchDistance(v, i)));
+            else line += i ? QString(", beyond %1 m").arg(metres(switchDistance(v, i - 1))) : QString(", at any distance");
             text += "<br>" + (i == shown ? "<b>" + line + "</b>" : line);
         }
-        return text + QString("<br>Distances are for a %1\u00b0 view and a plant at its usual size. The model's import settings in the Assets panel set them.").arg(int(kFov));
+        return text + QString("<br>Distances assume a %1\u00b0 field of view.").arg(int(kFov));
     }
 
     Shell& m_shell;

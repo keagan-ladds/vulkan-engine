@@ -109,17 +109,20 @@ std::vector<FieldChoice> actionChoices()
 void registerInteractionTypes(TypeRegistry& r)
 {
     r.add<Interactable>("Interactable", [](TypeBuilder<Interactable>& t) {
-        t.category("Gameplay");
-        t.field("prompt", &Interactable::prompt).tooltip("shown while looked at (what using does is set from code: onUse)");
-        t.field("reach", &Interactable::reach).range(0.0f, 50.0f).speed(0.05f);
-        t.field("focusOffset", &Interactable::focusOffset).tooltip("local point aimed at when it has no collider");
+        t.category("Gameplay").about("Lets the player use the object by looking at it. What happens then is up to game code.");
+        t.field("prompt", &Interactable::prompt).tooltip("The text the player sees while looking at it, such as Open door.");
+        t.field("reach", &Interactable::reach).unit("m").range(0.0f, 50.0f).speed(0.05f)
+            .tooltip("How close the player must be to use it. The interactor has a limit of its own.");
+        t.field("focusOffset", &Interactable::focusOffset).label("Aim point").unit("m")
+            .tooltip("The spot to look at if the object has no collision, in meters from the object along its axes.");
     });
     r.add<Interactor>("Interactor", [](TypeBuilder<Interactor>& t) {
-        t.category("Gameplay");
-        t.field("action", &Interactor::action).choices(actionChoices, true).tooltip("Input action that uses the focus");
-        t.field("maxReach", &Interactor::maxReach).range(0.0f, 50.0f);
-        t.field("coneDegrees", &Interactor::coneDegrees).range(0.0f, 90.0f);
-        t.field("useMainCamera", &Interactor::useMainCamera);
+        t.category("Gameplay").about("Finds the interactable object the player looks at and uses it. Goes on the player.");
+        t.field("action", &Interactor::action).label("Input action").choices(actionChoices, true).tooltip("The input that uses the object. Empty leaves it to game code.");
+        t.field("maxReach", &Interactor::maxReach).label("Reach").unit("m").range(0.0f, 50.0f).tooltip("Nothing farther away than this can be used.");
+        t.field("coneDegrees", &Interactor::coneDegrees).label("Aim tolerance").unit("°").range(0.0f, 90.0f)
+            .tooltip("How far from the center of the view an object without collision can be and still be used.");
+        t.field("useMainCamera", &Interactor::useMainCamera).tooltip("Looks from the main camera. Off lets game code set the view.");
     });
 }
 

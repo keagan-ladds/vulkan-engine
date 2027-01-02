@@ -20,6 +20,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
@@ -30,6 +31,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <set>
 
 namespace veditor {
@@ -63,6 +65,34 @@ struct Subject {
     bool operator==(const Subject&) const = default;
 };
 
+/// What undo calls a change of a field: "Edit draw distance".
+std::string editOf(const ve::FieldInfo& field)
+{
+    QString name = labelOf(field);
+    if (name.size() > 1 && !name[1].isUpper()) name[0] = name[0].toLower(); // ("HDR" stays)
+    return "Edit " + name.toStdString();
+}
+
+/// The values a new one of this type has, by field. Made once for each type, and again when game code is loaded anew.
+const Json& standardsOf(const TypeInfo& type)
+{
+    static std::map<std::pair<std::string, int>, Json> known;
+    const auto [at, added] = known.try_emplace({type.name, type.module}, Json::object());
+    if (!added || !type.creatable || !type.codeOnly.empty() || !(type.isComponent ? bool(type.addTo) : bool(type.spawn))) return at->second;
+    try {
+        ve::Scene scratch; // (nothing in it ever starts)
+        const void* made = nullptr;
+        if (type.isComponent) made = Subject{&type, 0}.on(*[&] { auto* o = &scratch.spawn<GameObject>(); type.addTo(*o); return o; }());
+        else made = type.spawn(scratch);
+        if (made)
+            for (const ve::FieldInfo& f : type.fields)
+                if (!f.hidden && !f.readOnly) at->second[f.name] = f.get(made);
+    } catch (const std::exception&) {
+        at->second = Json::object(); // (one that can't be made alone has no reset buttons)
+    }
+    return at->second;
+}
+
 class InspectorPanel : public QWidget {
 public:
     explicit InspectorPanel(Shell& shell) : m_shell(shell), m_editor(shell.editor())
@@ -90,6 +120,9 @@ private:
         FieldWidget* widget;
         std::function<Json(GameObject&)> get;
         bool mixed = false;
+        std::function<bool()> usable = {}; ///< whether it has an effect now (empty: always)
+        QToolButton* reset = nullptr;      ///< goes back to `standard`
+        Json standard = {};
     };
 
     std::vector<GameObject*> objects() const { return m_editor.selection(); }
@@ -110,6 +143,8 @@ private:
             const TypeInfo* t = c->isRemoved() ? nullptr : types.of(*c);
             if (!t) continue;
             const Subject subject{t, seen[t]++};
+            // (What an engine type makes for itself, such as the bodies of a terrain's ground: not saved, so there is nothing to edit.)
+            if (active.persistent && !c->persistent && m_editor.editing()) continue;
             if (std::all_of(all.begin(), all.end(), [&](GameObject* o) { return subject.component(*o); })) s.subjects.push_back(subject);
         }
         if (all.size() == 1 && active.persistent)
@@ -136,6 +171,8 @@ private:
             const Json value = b.get(*all.back());
             const bool mixed = std::any_of(all.begin(), all.end() - 1, [&](GameObject* o) { return b.get(*o) != value; });
             b.widget->show(value, mixed);
+            if (b.usable) enableRow(*b.widget, b.usable());
+            if (b.reset) b.reset->setVisible(mixed || value != b.standard);
             if (mixed == b.mixed) continue;
             b.mixed = mixed;
             if (auto* label = qobject_cast<QLabel*>(b.widget->property("label").value<QObject*>())) label->setStyleSheet(mixed ? "color: " + colors::kMixed.name() : QString());
@@ -193,7 +230,7 @@ private:
         m_page->setSpacing(0);
         const std::vector<GameObject*> all = objects();
         if (all.empty()) {
-            auto* hint = new QLabel("Nothing selected.\nClick an object in the view or the hierarchy.");
+            auto* hint = new QLabel("Nothing selected.\n\nClick an object in the view or the hierarchy to see and change its properties.");
             hint->setObjectName("dim");
             hint->setAlignment(Qt::AlignCenter);
             hint->setContentsMargins(20, 40, 20, 20);
@@ -218,7 +255,7 @@ private:
         auto* grid = new QGridLayout(top);
         grid->setContentsMargins(10, 10, 10, 8);
         m_active = new QCheckBox;
-        m_active->setToolTip("Whether it is in the game: off, nothing of it is drawn or runs");
+        m_active->setToolTip("Turns the object on or off. An inactive object is neither drawn nor updated.");
         m_name = new QLineEdit;
         m_name->setObjectName("objectName");
         grid->addWidget(m_active, 0, 0);
@@ -233,9 +270,9 @@ private:
             if (o && !name.empty() && name != o->name()) change("Rename", [&](GameObject& each) { each.setName(name); });
         });
         const TypeInfo* type = ve::TypeRegistry::get().of(*all.back());
-        QString about = all.size() > 1 ? QString("%1 objects. Values that differ are in amber.").arg(all.size()) : type ? QString::fromStdString(type->name) : QString("Unregistered class");
-        if (const auto* missing = ve::MissingType::ofObject(*all.back())) about = "Missing class: " + QString::fromStdString(missing->typeName()) + ". Its data is kept.";
-        if (!all.back()->persistent) about += "  -  made by the game's code, not saved in the scene";
+        QString about = all.size() > 1 ? QString("%1 objects selected. Values that differ are shown in amber.").arg(all.size()) : type ? titleOf(*type) : QString("Unknown type");
+        if (const auto* missing = ve::MissingType::ofObject(*all.back())) about = "Missing type: " + QString::fromStdString(missing->typeName()) + ". Its data is kept until the code is back.";
+        if (!all.back()->persistent) about += "  -  created by code, not saved with the scene";
         auto* label = new QLabel(about);
         label->setObjectName("dim");
         label->setWordWrap(true);
@@ -270,11 +307,15 @@ private:
             return b;
         };
         const bool generated = ve::prefab::isGenerated(m_shape.prefab);
-        button("Apply", generated ? "A tool writes this prefab, and would undo it" : "Writes this instance to the prefab's file: every instance follows", [this](GameObject& root) {
-            if (QMessageBox::question(this, "Apply to the prefab", "Write these changes to the prefab's file? Every instance follows, and it can't be undone.") == QMessageBox::Yes) m_editor.applyPrefab(root);
+        button("Apply", generated ? "This prefab is generated by a tool, which would overwrite the change." : "Saves these changes to the prefab, for all of its instances.", [this](GameObject& root) {
+            QMessageBox ask(QMessageBox::Question, "Apply to prefab?", "All instances of this prefab will change. This can't be undone.", QMessageBox::Cancel, this);
+            const auto* apply = ask.addButton("Apply to prefab", QMessageBox::AcceptRole);
+            ask.setDefaultButton(QMessageBox::Cancel);
+            ask.exec();
+            if (ask.clickedButton() == apply) m_editor.applyPrefab(root);
         })->setEnabled(!generated);
-        button("Revert", "Drops this instance's own changes", [this](GameObject& root) { m_editor.revertPrefab(root); });
-        button("Unpack", "A plain object, no longer linked to the file", [this](GameObject& root) { m_editor.unpackPrefab(root); });
+        button("Revert", "Discards this instance's changes and matches the prefab again.", [this](GameObject& root) { m_editor.revertPrefab(root); });
+        button("Unpack", "Breaks the link to the prefab and keeps the objects.", [this](GameObject& root) { m_editor.unpackPrefab(root); });
         section->addWide(row);
         m_page->addWidget(section);
     }
@@ -286,10 +327,10 @@ private:
         auto vec = [](const Json& j) { return glm::vec3(j[0].get<float>(), j[1].get<float>(), j[2].get<float>()); };
         FieldWidget* position = makeVectorWidget(3, 0.05f);
         position->setObjectName("position");
-        section->addRow("Position", position, "From its parent (m)");
+        section->addRow("Position", position, "Position relative to the parent object.", "m");
         bind(position, "Move", [json](GameObject& o) { return json(o.transform().localPosition()); }, [vec](GameObject& o, const Json& j) { o.transform().setLocalPosition(vec(j)); }, true);
         FieldWidget* rotation = makeVectorWidget(3, 0.5f);
-        section->addRow("Rotation", rotation, "From its parent (degrees)");
+        section->addRow("Rotation", rotation, "Rotation relative to the parent object.", "°");
         // The angles that were typed are kept while they still describe the rotation: the same
         // rotation has others too, and a value jumping to those would be confusing.
         bind(rotation, "Rotate",
@@ -307,7 +348,7 @@ private:
              },
              true);
         FieldWidget* scale = makeVectorWidget(3, 0.01f, 0.001f, 1000.0f);
-        section->addRow("Scale", scale);
+        section->addRow("Scale", scale, "Size relative to the parent object. 1 is the original size.");
         bind(scale, "Scale", [json](GameObject& o) { return json(o.transform().localScale()); }, [vec](GameObject& o, const Json& j) { o.transform().setLocalScale(vec(j)); }, true);
         m_page->addWidget(section);
     }
@@ -315,10 +356,11 @@ private:
     void addSubject(const Subject& s, const std::vector<GameObject*>& all)
     {
         const std::string& name = s.type->name;
-        auto* section = new Section(QString::fromStdString(name), m_closed);
+        auto* section = new Section(titleOf(*s.type), m_closed);
+        section->setToolTip(QString::fromStdString(s.type->about));
         if (s.nth >= 0) {
             auto* enabled = new QCheckBox;
-            enabled->setToolTip("Whether the component works");
+            enabled->setToolTip("Turns this component on or off.");
             connect(enabled, &QCheckBox::clicked, this, [this, s, name](bool on) {
                 change("Toggle " + name, [&](GameObject& o) {
                     Component* c = s.component(o);
@@ -329,48 +371,157 @@ private:
             });
             section->bar()->addWidget(enabled);
             m_enabled.emplace_back(s, enabled);
-            if (std::all_of(all.begin(), all.end(), [&](GameObject* o) { return s.component(*o)->persistent; })) {
-                auto* remove = new QToolButton;
-                remove->setText(QString(QChar(0x00d7)));
-                remove->setToolTip("Remove the component");
-                connect(remove, &QToolButton::clicked, this, [this, s] {
-                    change("Remove component", [&](GameObject& o) {
-                        if (Component* c = s.component(o)) o.removeComponent(c);
-                    });
-                });
-                section->bar()->addWidget(remove);
-            }
         }
+        addMenu(*section, s, s.nth >= 0 && std::all_of(all.begin(), all.end(), [&](GameObject* o) { return s.component(*o)->persistent; }));
+        const Json& standards = standardsOf(*s.type);
         for (const ve::FieldInfo& f : s.type->fields) {
             if (f.hidden) continue;
-            if (!f.header.empty()) {
-                auto* group = new QLabel(QString::fromStdString(f.header));
-                group->setObjectName("fieldGroup");
-                section->addWide(group);
+            if (!f.header.empty()) section->addGroup(QString::fromStdString(f.header), f.headerClosed);
+            const auto standard = standards.find(f.name);
+            const TypeInfo* part = f.structure.empty() ? nullptr : ve::TypeRegistry::get().find(f.structure);
+            if (!part || !part->make) {
+                addField(*section, s, f, name + "." + f.name, {.get = f.get, .set = f.set, .usable = f.usable}, standard != standards.end() ? std::optional<Json>(*standard) : std::nullopt);
+                continue;
             }
-            FieldWidget* widget = makeFieldWidget(m_shell, f);
-            widget->setObjectName(QString::fromStdString(name + "." + f.name));
-            widget->setEnabled(!f.readOnly);
-            widget->object = [this, s]() -> const void* {
-                GameObject* o = m_editor.selected();
-                return o ? s.on(*o) : nullptr;
-            };
-            section->addRow(readable(f.name), widget, QString::fromStdString(f.tooltip));
-            bind(widget, "Edit " + f.name,
-                 [s, &f](GameObject& o) {
-                     const void* at = s.on(o);
-                     return at ? f.get(at) : Json();
-                 },
-                 [s, &f](GameObject& o, const Json& value) {
-                     void* at = s.on(o);
-                     if (!at) return;
-                     f.set(at, value);
-                     if (s.type->onChanged) o.scene().guardHook(&o, "onChanged", [&] { s.type->onChanged(at); });
-                 });
+            // (A struct: each of its fields, read from the whole and written back into it.)
+            section->addGroup(labelOf(f), true);
+            const std::shared_ptr<void> fresh = part->make();
+            for (const ve::FieldInfo& inner : part->fields)
+                if (!inner.hidden) addField(*section, s, inner, name + "." + f.name + "." + inner.name, insideOf(f, *part, inner), inner.get(fresh.get()));
         }
         for (const InspectorPart& part : m_shell.inspectorParts(name))
             if (QWidget* widget = part(m_shell, all)) section->addWide(widget);
         m_page->addWidget(section);
+    }
+
+    /// How a field is read and written, given the object or component.
+    struct Way {
+        std::function<Json(const void*)> get;
+        std::function<void(void*, const Json&)> set;
+        std::function<bool(const void*)> usable;
+    };
+
+    /// The way to a field of a struct that a field of the object holds as JSON.
+    static Way insideOf(const ve::FieldInfo& outer, const TypeInfo& type, const ve::FieldInfo& inner)
+    {
+        const auto read = [&outer, &type](const void* at) {
+            std::shared_ptr<void> all = type.make();
+            const Json now = outer.get(at);
+            for (const ve::FieldInfo& f : type.fields)
+                if (now.is_object() && now.contains(f.name)) f.set(all.get(), now[f.name]);
+            return all;
+        };
+        return {.get = [read, &inner](const void* at) { return inner.get(read(at).get()); },
+                .set = [read, &outer, &type, &inner](void* at, const Json& value) {
+                    const std::shared_ptr<void> all = read(at);
+                    inner.set(all.get(), value);
+                    Json next = Json::object();
+                    for (const ve::FieldInfo& f : type.fields) next[f.name] = f.get(all.get());
+                    outer.set(at, next);
+                },
+                // (An empty one keeps no numbers: a file comes first.)
+                .usable = [read, &outer, &inner](const void* at) { return (!inner.assetFilter.empty() || !outer.get(at).empty()) && (!inner.usable || inner.usable(read(at).get())); }};
+    }
+
+    /// Adds a row for a field.
+    /// @param name its widget's object name
+    /// @param standard its default, for the reset button (none: no button)
+    void addField(Section& section, const Subject& s, const ve::FieldInfo& f, const std::string& name, const Way& way, const std::optional<Json>& standard)
+    {
+        FieldWidget* widget = makeFieldWidget(m_shell, f);
+        widget->setObjectName(QString::fromStdString(name));
+        widget->setEnabled(!f.readOnly);
+        widget->object = [this, s]() -> const void* {
+            GameObject* o = m_editor.selected();
+            return o ? s.on(*o) : nullptr;
+        };
+        // The widget, and room for a button that goes back to the default.
+        auto* holder = new QWidget;
+        auto* row = new QHBoxLayout(holder);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(2);
+        row->addWidget(widget, 1);
+        holder->setProperty("tall", widget->property("tall"));
+        auto* reset = new QToolButton;
+        reset->setObjectName("resetField");
+        reset->setIcon(icon("reset", colors::kDim));
+        reset->setIconSize({13, 13});
+        reset->setFixedWidth(20);
+        reset->setToolTip("Resets this to its default.");
+        QSizePolicy keep = reset->sizePolicy();
+        keep.setRetainSizeWhenHidden(true); // (the rows stay lined up)
+        reset->setSizePolicy(keep);
+        reset->hide();
+        row->addWidget(reset, 0, holder->property("tall").toBool() ? Qt::AlignTop : Qt::Alignment());
+        section.addRow(labelOf(f), holder, QString::fromStdString(f.tooltip), unitOf(f));
+        widget->setProperty("label", holder->property("label"));
+        widget->setToolTip(QString::fromStdString(f.tooltip));
+        bind(widget, editOf(f),
+             [s, get = way.get](GameObject& o) {
+                 const void* at = s.on(o);
+                 return at ? get(at) : Json();
+             },
+             [s, set = way.set](GameObject& o, const Json& value) {
+                 void* at = s.on(o);
+                 if (!at) return;
+                 set(at, value);
+                 if (s.type->onChanged) o.scene().guardHook(&o, "onChanged", [&] { s.type->onChanged(at); });
+             });
+        Bound& bound = m_bound.back();
+        if (way.usable && !f.readOnly)
+            bound.usable = [widget, usable = way.usable] {
+                const void* at = widget->object();
+                return !at || usable(at);
+            };
+        if (!standard || f.readOnly) return;
+        bound.reset = reset;
+        bound.standard = *standard;
+        connect(reset, &QToolButton::clicked, this, [this, s, set = way.set, label = "Reset " + labelOf(f).toLower().toStdString(), value = *standard] {
+            change(label, [&](GameObject& o) {
+                void* at = s.on(o);
+                if (!at) return;
+                set(at, value);
+                if (s.type->onChanged) o.scene().guardHook(&o, "onChanged", [&] { s.type->onChanged(at); });
+            });
+        });
+    }
+
+    /// Gives fields of the selected objects these values, as one undo step.
+    void resetFields(const Subject& s, const Json& values, const std::string& label)
+    {
+        change(label, [&](GameObject& o) {
+            void* at = s.on(o);
+            if (!at) return;
+            for (const ve::FieldInfo& f : s.type->fields)
+                if (const auto it = values.find(f.name); it != values.end()) f.set(at, *it);
+            if (s.type->onChanged) o.scene().guardHook(&o, "onChanged", [&] { s.type->onChanged(at); });
+        });
+    }
+
+    /// The menu at the end of a component's heading.
+    void addMenu(Section& section, const Subject& s, bool removable)
+    {
+        const bool resets = !standardsOf(*s.type).empty();
+        if (!resets && !removable) return;
+        auto* more = new QToolButton;
+        more->setObjectName("componentMenu");
+        more->setIcon(icon("more", QColor(0xa8, 0xa8, 0xa8)));
+        more->setIconSize({14, 14});
+        more->setToolTip("Reset or remove this component.");
+        connect(more, &QToolButton::clicked, this, [this, more, s, resets, removable] {
+            QMenu menu(more);
+            QAction* reset = menu.addAction("Reset to defaults");
+            reset->setEnabled(resets);
+            QAction* remove = removable ? menu.addAction("Remove component") : nullptr;
+            const QAction* chosen = menu.exec(more->mapToGlobal(QPoint(0, more->height())));
+            const std::string name = titleOf(*s.type).toLower().toStdString();
+            if (chosen == reset) resetFields(s, standardsOf(*s.type), "Reset " + name);
+            else if (chosen && chosen == remove)
+                change("Remove " + name, [&](GameObject& o) {
+                    if (Component* c = s.component(o)) o.removeComponent(c);
+                });
+        }, Qt::QueuedConnection); // (either makes the panel, and this button, again)
+        section.bar()->addWidget(more);
     }
 
     void addAddButton(const std::vector<GameObject*>& all)
@@ -387,7 +538,7 @@ private:
             for (const TypeInfo* t : ve::TypeRegistry::get().all(true)) {
                 if (!t->creatable || !t->addTo) continue;
                 types.push_back(t);
-                choices.push_back({QString::fromStdString(t->name), QString::fromStdString(t->category)});
+                choices.push_back({titleOf(*t), QString::fromStdString(t->category)});
             }
             if (const auto chosen = pick(this, "Add component", choices)) m_editor.addComponent(*types[size_t(*chosen)]);
         });

@@ -21,6 +21,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeyEvent>
@@ -53,10 +54,18 @@ using ToolKind = WorldMap::Tool::Kind;
 
 QString text(const std::string& s) { return QString::fromStdString(s); }
 
-QIcon patch(uint32_t abgr)
+constexpr int kPatch = 12, kPatchGap = 6;        // a colour's square, and the room between it and a tool's name
+constexpr uint32_t kRegionColour = 0xff4a92b0; // the tool's (ABGR): each region has its biome's
+
+/// A square of a colour.
+/// @param gap empty room to the right of it (pixels)
+QIcon patch(uint32_t abgr, int gap = 0)
 {
-    QPixmap map(12, 12);
-    map.fill(QColor(int(abgr & 255), int(abgr >> 8 & 255), int(abgr >> 16 & 255)));
+    QPixmap map(kPatch + gap, kPatch);
+    map.fill(Qt::transparent);
+    QPainter painter(&map);
+    painter.fillRect(0, 0, kPatch, kPatch, QColor(int(abgr & 255), int(abgr >> 8 & 255), int(abgr >> 16 & 255)));
+    painter.end();
     return map;
 }
 
@@ -134,7 +143,7 @@ public:
         m_world = new QComboBox;
         m_world->setObjectName("world");
         m_world->setMinimumWidth(170);
-        m_world->setToolTip("The world: a folder in assets/worlds with a world.json");
+        m_world->setToolTip("World to edit.");
         bar->addWidget(m_world);
         const auto button = [&](QHBoxLayout* in, const char* label, const char* tip, std::function<void()> run) {
             auto* b = new QPushButton(label);
@@ -147,19 +156,19 @@ public:
             });
             return b;
         };
-        m_new = button(bar, "New...", "Makes a new world to draw on", [this] {
+        m_new = button(bar, "New...", "Creates a new world.", [this] {
             const auto asked = askNewWorld(m_shell, map);
             if (!asked || !map.createWorld(asked->world)) return;
             m_useBiomes.reset();
             if (asked->useInScene && map.bake()) m_useBiomes = asked->biomes;
         });
-        m_save = button(bar, "Save", "Writes the land (land.json) and its layers (world.json)  (Ctrl+S here)", [this] { map.save(); });
-        m_undo = button(bar, "Undo", "Ctrl+Z here", [this] { map.undo(); });
-        m_redo = button(bar, "Redo", "Ctrl+Y here", [this] { map.redo(); });
-        m_bake = button(bar, "Bake", "Saves, then makes the ground and the biome map the scene loads.\nRivers and roads in the scene follow the new ground;\nbuildings and levelled ground stay at their height.",
+        m_save = button(bar, "Save", "Saves the world (Ctrl+S).", [this] { map.save(); });
+        m_undo = button(bar, "Undo", "Undoes the last change to the world (Ctrl+Z).", [this] { map.undo(); });
+        m_redo = button(bar, "Redo", "Repeats the change that was undone (Ctrl+Y).", [this] { map.redo(); });
+        m_bake = button(bar, "Bake", "Saves, then generates the terrain and biome map used by scenes.\nRivers and roads follow the new ground. Buildings and leveled ground keep their height.",
                         [this] { if (map.baking()) map.stopBake();
                             else map.bake(); });
-        m_again = button(bar, "Read again", "Takes what is on the disk, and drops the changes here", [this] { map.openWorld(std::filesystem::path(map.land()->folder())); });
+        m_again = button(bar, "Reload", "Loads the world from disk again and discards unsaved changes.", [this] { map.openWorld(std::filesystem::path(map.land()->folder())); });
         m_status = new QLabel;
         m_status->setObjectName("worldStatus");
         m_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -182,7 +191,10 @@ public:
             b->setToolTip(tip);
             b->setCheckable(true);
             b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-            if (colour) b->setIcon(patch(colour));
+            if (colour) {
+                b->setIcon(patch(colour, kPatchGap));
+                b->setIconSize({kPatch + kPatchGap, kPatch});
+            }
             tools->addWidget(b);
             connect(b, &QToolButton::clicked, this, [this, t] {
                 map.setTool(t);
@@ -190,17 +202,17 @@ public:
             });
             m_toolButtons.emplace_back(b, t);
         };
-        tool("Select", "Selects, moves and changes what is drawn already", {}, 0);
+        tool("Select", "Selects, moves and reshapes what is on the map.", {}, 0);
         for (const LandFeature::Type type : WorldMap::kTypes)
             tool(WorldMap::typeLabel(type), WorldMap::typeHelp(type), {ToolKind::Feature, type, WorldMap::usualShape(type)}, WorldMap::typeColour(type));
-        tool("Biome region", "A part of the map with a biome of its own.\nA feature's biome lies over it.", {ToolKind::Region, LandFeature::Type::Area, LandShape::Kind::Outline}, 0);
+        tool("Biome region", "Draws an area with its own biome. The biome of a hill, valley or lake goes on top.", {ToolKind::Region, LandFeature::Type::Area, LandShape::Kind::Outline}, kRegionColour);
         tools->addStretch(1);
         m_shape = new QComboBox;
-        for (const auto& [label, shape] : {std::pair{"Outline", LandShape::Kind::Outline}, std::pair{"Line", LandShape::Kind::Line}, std::pair{"Circle", LandShape::Kind::Round}, std::pair{"Along the map's edge", LandShape::Kind::Border}})
+        for (const auto& [label, shape] : {std::pair{"Outline", LandShape::Kind::Outline}, std::pair{"Line", LandShape::Kind::Line}, std::pair{"Circle", LandShape::Kind::Round}, std::pair{"Map border", LandShape::Kind::Border}})
             m_shape->addItem(label, int(shape));
-        m_shape->setToolTip("The shape it is drawn with");
+        m_shape->setToolTip("Shape to draw.");
         m_biome = new QComboBox;
-        m_biome->setToolTip("The biome the region gets");
+        m_biome->setToolTip("Biome of the new region.");
         tools->addWidget(m_shape);
         tools->addWidget(m_biome);
         layout->addWidget(m_tools);
@@ -218,9 +230,9 @@ public:
         m_view = new MapView(map);
         leftLayout->addWidget(m_view, 1);
         auto* shows = new QHBoxLayout;
-        const auto show = [&](const char* name, bool& on, const char* tip) {
+        const auto show = [&](const char* id, const char* name, bool& on, const char* tip) {
             auto* box = new QCheckBox(name);
-            box->setObjectName(QString("world.") + name);
+            box->setObjectName(id);
             box->setChecked(on);
             box->setToolTip(tip);
             connect(box, &QCheckBox::toggled, this, [this, &on](bool now) {
@@ -229,13 +241,20 @@ public:
             });
             shows->addWidget(box);
         };
-        show("Biomes", map.showBiomes, "Colours the map by biome instead of by height");
-        show("Shapes", map.showShapes, "What was drawn");
-        show("Names", map.showNames, "The features' names");
-        show("Scene", map.showScene, "The rivers, roads, levelled places (rings) and prefabs (dots) of the open scene");
-        show("Erosion", map.autoErode, "Works out the finished ground once you stop changing things (some seconds)");
+        shows->addWidget(new QLabel("Show:"));
+        show("world.Biomes", "Biomes", map.showBiomes, "Colors the map by biome instead of height.");
+        show("world.Shapes", "Shapes", map.showShapes, "Shows the outlines of features and regions.");
+        show("world.Names", "Names", map.showNames, "Shows the names of features.");
+        show("world.Scene", "Scene", map.showScene, "Shows the open scene's rivers, roads, leveled ground (rings) and prefabs (dots).");
+        auto* line = new QFrame;
+        line->setFrameShape(QFrame::VLine);
+        line->setStyleSheet("color: #454545");
+        shows->addSpacing(4);
+        shows->addWidget(line);
+        shows->addSpacing(4);
+        show("world.Erosion", "Preview erosion", map.autoErode, "Shows the eroded ground after each change. This takes a few seconds, more for large worlds.");
         shows->addStretch(1);
-        button(shows, "Whole map", "Shows all of it again", [this] { map.showAll(); });
+        button(shows, "Fit map", "Zooms out to show the whole map.", [this] { map.showAll(); });
         leftLayout->addLayout(shows);
         m_help = new QLabel;
         m_help->setObjectName("dim");
@@ -244,6 +263,23 @@ public:
         split->addWidget(left);
 
         auto* right = new QSplitter(Qt::Vertical);
+        auto* drawn = new QWidget;
+        auto* drawnLayout = new QVBoxLayout(drawn);
+        drawnLayout->setContentsMargins(0, 0, 0, 0);
+        drawnLayout->setSpacing(3);
+        auto* drawnTitle = new QLabel("Features and regions");
+        drawnTitle->setToolTip("Everything drawn on the map. Select a row to change its settings.");
+        auto* drawnBar = new QHBoxLayout;
+        drawnBar->setContentsMargins(8, 4, 0, 4);
+        drawnBar->addWidget(drawnTitle);
+        drawnLayout->addLayout(drawnBar);
+        m_listHint = new QLabel("Nothing drawn yet. Choose a tool above and draw on the map.");
+        m_listHint->setObjectName("dim");
+        m_listHint->setWordWrap(true);
+        m_listHint->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+        m_listHint->setContentsMargins(8, 4, 8, 4);
+        m_listHint->hide();
+        drawnLayout->addWidget(m_listHint, 1);
         m_list = new QTreeWidget;
         m_list->setObjectName("worldList");
         m_list->setHeaderHidden(true);
@@ -259,7 +295,8 @@ public:
             const size_t i = size_t(m_list->indexOfTopLevelItem(rows.first()));
             if (i < entries.size()) map.pick(entries[i].item);
         });
-        right->addWidget(m_list);
+        drawnLayout->addWidget(m_list, 1);
+        right->addWidget(drawn);
         right->addWidget(makeLayers());
         m_form = new Form(shell);
         // (A drag of a value is one undo step.)
@@ -298,12 +335,13 @@ public:
         m_status->setText(text(map.status()));
         m_status->setToolTip(m_status->text());
         m_status->setStyleSheet("color: " + (map.bad() ? colors::kError : colors::kDim).name());
-        m_help->setText(land ? map.help() : "Choose a world above, or make a new one. A world is a folder in the project's assets/worlds with a world.json and a layout/land.json.");
+        m_help->setText(land ? map.help() : "Choose a world above, or create one with New. Worlds are stored in the project's assets/worlds folder.");
         if (land) {
             m_save->setEnabled(land->unsaved());
             m_undo->setEnabled(land->canUndo());
             m_redo->setEnabled(land->canRedo());
             m_bake->setText(map.baking() ? "Stop" : "Bake");
+            m_bake->setDefault(!map.baking()); // (drawn as the main button)
             for (const auto& [b, t] : m_toolButtons) {
                 b->setChecked(map.tool().kind == t.kind && (t.kind != ToolKind::Feature || map.tool().type == t.type));
                 if (t.kind == ToolKind::Region) b->setVisible(!land->recipe().biomes.empty());
@@ -329,8 +367,9 @@ private:
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(3);
         auto* bar = new QHBoxLayout;
+        bar->setContentsMargins(8, 0, 0, 0);
         auto* title = new QLabel("Layers");
-        title->setToolTip("What a bake does to the drawn land, from the top down: hills, erosion, dunes...\nErosion wears what the layers above it made.");
+        title->setToolTip("Steps applied to the drawn land when it is baked, from top to bottom.\nErosion affects the layers above it.");
         bar->addWidget(title);
         bar->addStretch(1);
         const auto button = [&](const char* name, const char* label, const char* tip, std::function<void()> run) {
@@ -345,9 +384,9 @@ private:
             });
             return b;
         };
-        m_layerUp = button("layerUp", "\u2191", "Applies the selected layer earlier", [this] { map.moveLayer(-1); });
-        m_layerDown = button("layerDown", "\u2193", "Applies the selected layer later", [this] { map.moveLayer(1); });
-        auto* add = button("layerAdd", "Add", "Adds a layer", [] {});
+        m_layerUp = button("layerUp", "\u2191", "Moves the layer up, to be applied earlier.", [this] { map.moveLayer(-1); });
+        m_layerDown = button("layerDown", "\u2193", "Moves the layer down, to be applied later.", [this] { map.moveLayer(1); });
+        auto* add = button("layerAdd", "Add \u25be", "Adds a layer.", [] {});
         auto* menu = new QMenu(add);
         menu->setToolTipsVisible(true);
         for (const ve::worldgen::LayerType& type : ve::worldgen::layerTypes()) {
@@ -400,7 +439,7 @@ private:
             QTreeWidgetItem* row = m_layers->topLevelItem(i);
             if (!row) {
                 row = new QTreeWidgetItem(m_layers);
-                row->setToolTip(0, "Ticked: a bake applies it");
+                row->setToolTip(0, "Includes this layer when baking.");
                 row->setForeground(1, colors::kDim);
             }
             if (row->text(0) != text(layer.name)) row->setText(0, text(layer.name));
@@ -459,6 +498,9 @@ private:
             m_biome->addItems(biomes);
             m_biome->setCurrentText(text(map.regionBiome));
         }
+        const bool nothing = map.land() && entries.empty();
+        m_list->setVisible(!nothing);
+        m_listHint->setVisible(nothing);
         const LandItem selected = map.land() ? map.land()->selected() : LandItem{};
         for (size_t i = 0; i < entries.size(); ++i) {
             QTreeWidgetItem* row = m_list->topLevelItem(int(i));
@@ -494,7 +536,7 @@ private:
         std::string section;
         const auto rename = [&] {
             m_form->addValue({.label = "Name", .field = {.name = "land.name", .kind = ve::FieldKind::String,
-                                                           .tooltip = layer >= 0 ? "Its random pattern comes from the name: with another name the hills or dunes stand elsewhere" : ""},
+                                                           .tooltip = layer >= 0 ? "Name of the layer. It also sets the random pattern, so renaming moves its hills or dunes." : "Name shown on the map."},
                               .get = [this, valid, item, layer] {
                                   if (!valid()) return Json();
                                   return Json(layer >= 0 ? map.layers()[size_t(layer)].name : map.land()->land().features[size_t(item.index)].name);
@@ -509,7 +551,7 @@ private:
             if (!std::exchange(named, true)) rename();
             ve::FieldInfo field = s.field;
             field.name = "land." + field.name;
-            m_form->addValue({.label = text(s.label + (s.unit.empty() ? "" : " (" + s.unit + ")")), .field = std::move(field),
+            m_form->addValue({.label = text(s.label), .field = std::move(field),
                               .get = [this, valid, s] { return valid() ? map.value(s) : Json(); },
                               .set = [this, valid, s](const Json& v) {
                                   if (!valid()) return;
@@ -520,27 +562,27 @@ private:
             if (s.wrong) m_form->addText([tip = text(s.field.tooltip)] { return tip; }, true);
         }
         if (layer >= 0) {
-            m_form->addHint("Without a condition the layer is everywhere on the map.");
-            m_form->addButtons({{"Remove", "Takes the layer out", [this] { map.removeSelected(); }}});
+            m_form->addHint("Without conditions, the layer covers the whole map.");
+            m_form->addButtons({{"Remove", "Removes this layer.", [this] { map.removeSelected(); }}});
             return m_form->refresh();
         }
         if (item) {
-            if (item.region) m_form->addHint("Lies over the regions listed before it.");
-            m_form->addButtons({{"Remove", "Delete, on the map", [this] { map.removeSelected(); }}});
+            if (item.region) m_form->addHint("Drawn over the regions listed before it.");
+            m_form->addButtons({{"Remove", "Removes the selection (Delete on the map).", [this] { map.removeSelected(); }}});
             return m_form->refresh();
         }
         if (!map.findings().empty()) {
-            m_form->addSection("What the last bake found");
+            m_form->addSection("Bake report");
             for (const std::string& f : map.findings()) m_form->addText([f = text(f)] { return f; }, true);
         }
-        m_form->addHint("Select a feature, region or layer to change it.");
+        m_form->addHint("Select a feature, region or layer to edit it.");
         if (map.sceneUsesIt()) {
             addTerrainMaps(m_shell, *m_form);
             addStreaming(m_shell, *m_form, m_streaming);
         } else {
-            m_form->addSection("The open scene");
-            m_form->addText([this] { return map.baked() ? QString("The open scene doesn't use this world.") : QString("The open scene doesn't use this world. Bake it first, then the scene can."); });
-            m_form->addButtons({{"Use in the open scene", "The scene's terrain takes this world's ground, size and biomes (one undo step); a scene without a terrain gets one",
+            m_form->addSection("Open scene");
+            m_form->addText([this] { return map.baked() ? QString("The open scene doesn't use this world.") : QString("The open scene doesn't use this world. Bake the world first to use it."); });
+            m_form->addButtons({{"Use in the open scene", "Applies this world's ground, size and biomes to the scene's terrain, or adds a terrain. This can be undone.",
                                  [this] { useScene(); }, [this] { return map.baked() && !map.baking() && m_shell.editor().mode() == ve::Editor::Mode::Edit; }}});
         }
         m_form->refresh();
@@ -549,7 +591,7 @@ private:
     Shell& m_shell;
     QComboBox *m_world, *m_shape, *m_biome;
     QPushButton *m_new, *m_save, *m_undo, *m_redo, *m_bake, *m_again;
-    QLabel *m_status, *m_help;
+    QLabel *m_status, *m_help, *m_listHint;
     QWidget* m_tools;
     std::vector<std::pair<QToolButton*, WorldMap::Tool>> m_toolButtons;
     MapView* m_view;
@@ -596,7 +638,7 @@ void addWorldBuilder(Shell& shell)
                     .commands = {{"scene.save", [map] { map()->map.save(); }, can(&Land::unsaved)},
                                  {"edit.undo", [map] { map()->map.undo(); }, can(&Land::canUndo)},
                                  {"edit.redo", [map] { map()->map.redo(); }, can(&Land::canRedo)}}});
-    shell.addCommand({.id = "scene.world", .menu = "Scene", .text = "World Builder", .tip = "A map to draw hills, valleys, lakes and biomes on", .run = [&shell] { shell.showPanel("world"); }});
+    shell.addCommand({.id = "scene.world", .menu = "Scene", .text = "World Builder", .tip = "Design large terrains on a map: hills, valleys, lakes and biomes.", .run = [&shell] { shell.showPanel("world"); }});
     // (Its changes are asked about before the program ends.)
     shell.editor().addDocument({.title = "World Builder",
                                 .unsaved = [panel = made] { return panel && panel->map.land() && panel->map.land()->unsaved(); },

@@ -75,6 +75,21 @@ Json agentField(const FieldInfo& f, const void* object, bool help)
         if (f.otherNames) j["otherNames"] = true;
     }
     if (f.readOnly) j["readOnly"] = true;
+    if (!f.label.empty()) j["label"] = f.label;
+    // (Values are as files have them; names and help speak of what people see.)
+    switch (f.shown) {
+    case ve::FieldShown::AsStored:
+        if (!f.unit.empty()) j["unit"] = f.unit;
+        break;
+    case ve::FieldShown::Degrees: j["stored"] = "in radians (people see degrees)"; break;
+    case ve::FieldShown::Size: j["stored"] = "as 1 / size (people see the size in meters: 0.004 is 250 m)"; break;
+    case ve::FieldShown::Slope: j["stored"] = "as a number from 0 (flat) to 1 (vertical) (people see degrees: 0.3 is " + tidy(float(ve::toShown(f.shown, 0.3))).dump() + ")"; break;
+    }
+    if (!f.zero.empty()) j["zeroMeans"] = f.zero;
+    if (object && f.usable && !f.usable(object)) j["noEffectNow"] = true;
+    if (const TypeInfo* part = f.structure.empty() ? nullptr : ve::TypeRegistry::get().find(f.structure))
+        for (const FieldInfo& inner : part->fields)
+            if (!inner.hidden) j["fields"].push_back(agentField(inner, nullptr, help));
     if (help && !f.tooltip.empty()) j["help"] = f.tooltip;
     return j;
 }
@@ -116,7 +131,18 @@ Json agentFieldValue(const FieldInfo& f, const Json& value)
     case FieldKind::Color3: numbers = 3; break;
     case FieldKind::Vec4:
     case FieldKind::Color4: numbers = 4; break;
-    case FieldKind::Json: return value;
+    case FieldKind::Json: {
+        const TypeInfo* part = f.structure.empty() ? nullptr : ve::TypeRegistry::get().find(f.structure);
+        if (!part) return value;
+        if (!value.is_object()) throw wrong("an object with its fields");
+        Json out = Json::object();
+        for (const auto& [key, v] : value.items()) {
+            const FieldInfo* inner = part->field(key);
+            if (!inner) throw AgentError(f.name + " has no field \"" + key + "\"");
+            out[key] = agentFieldValue(*inner, v);
+        }
+        return out;
+    }
     }
     if (!value.is_array() || value.size() != numbers || !std::all_of(value.begin(), value.end(), [](const Json& n) { return n.is_number(); })) throw wrong(std::to_string(numbers) + " numbers [..]");
     return value;
@@ -227,10 +253,15 @@ Json readObject(GameObject& o, const std::vector<std::string>& wanted)
     if (const TypeInfo* type = typeOf(o); type && !type->fields.empty())
         if (Json fields = fieldsOf(*type, &o, wanted); !fields.empty()) j["fields"] = std::move(fields);
     j["components"] = Json::array();
+    std::set<const TypeInfo*> made;
     for (const auto& c : o.components()) {
         if (c->isRemoved()) continue;
         const TypeInfo* type = ve::TypeRegistry::get().of(*c);
         if (!type) continue;
+        if (o.persistent && !c->persistent && !made.insert(type).second) { // (a terrain has a body for every piece of ground)
+            j["moreMadeByCode"][type->name] = j.value("moreMadeByCode", Json::object()).value(type->name, 0) + 1;
+            continue;
+        }
         Json fields = fieldsOf(*type, c.get(), wanted);
         if (!wanted.empty() && fields.empty()) continue;
         Json cj{{"type", type->name}, {"fields", std::move(fields)}};

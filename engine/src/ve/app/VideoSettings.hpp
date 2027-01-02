@@ -41,6 +41,11 @@ struct VideoSetting {
     Kind kind = Kind::Bool;           ///< See Kind.
     float min = 0.0f, max = 1.0f;     ///< Float, Int: the range; values outside are clamped.
     std::vector<std::string> choices; ///< Choice: the values there are.
+    std::vector<std::string> names;   ///< Choice: what people call them, in the same order.
+    std::string unit;                 ///< What a number is in ("m", "cd/m²"; "" = nothing).
+    std::string zero;                 ///< What a 0 means, shown instead of it ("Off"; "" = just 0).
+    /// Whether it has an effect with the other options as they are (empty: always).
+    std::function<bool(const RendererSettings&)> usable;
     bool restart = false;             ///< Only takes effect when the game starts.
     bool rebuild = false;             ///< Applying it makes the GPU wait (a hitch of some milliseconds).
     std::function<Json(const RendererSettings&)> get; ///< Its value.

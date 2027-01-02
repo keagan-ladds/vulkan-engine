@@ -191,6 +191,10 @@ protected:
 
 private:
     QMenu* menuFor(const QString& path);
+    /// Gives the docked panels their default shares of the window.
+    void defaultSizes();
+    /// Adds a panel's switch to the Window menu.
+    void addToWindowMenu(QAction* action);
     const OwnCommand* ownCommand(const QString& id) const;
     ads::CDockWidget* dock(const QString& id) const;
 
@@ -202,6 +206,7 @@ private:
     QLabel *m_message, *m_activity, *m_scene, *m_speed;
     QHash<QString, QMenu*> m_menus;
     QHash<QString, QAction*> m_actions;
+    bool m_playing = false; ///< the play button shows Stop
     std::vector<Command> m_commands;
     std::vector<Panel> m_panels;
     std::map<std::string, std::vector<InspectorPart>> m_parts;

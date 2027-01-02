@@ -205,7 +205,7 @@ size_t Editor::deleteSelection()
     }
     if (!doomed.empty()) pushUndo(std::move(e));
     if (skipped) {
-        m_status = "Skipped " + std::to_string(skipped) + " object(s) created by game code";
+        m_status = counted(skipped, "object") + (skipped == 1 ? " wasn't deleted because the game's code created it." : " weren't deleted because the game's code created them.");
         m_statusTime = 3.0f;
     }
     // Code objects that were skipped stay selected.
@@ -250,7 +250,7 @@ GameObject* Editor::groupSelection(const std::string& name)
     GameObject* common = commonT ? &const_cast<Transform*>(commonT)->gameObject() : nullptr;
     if (common && !common->persistent) common = nullptr;
 
-    UndoEntry e{"Group " + std::to_string(roots.size()) + " object(s)", {}, {}};
+    UndoEntry e{"Group " + (roots.size() == 1 ? roots[0]->name() : counted(roots.size(), "object")), {}, {}};
     for (GameObject* o : roots) e.before.push_back(snapshot(o->id()));
 
     glm::vec3 centre(0.0f);
@@ -320,7 +320,7 @@ void Editor::transformSelection(const glm::vec3& move, const glm::quat& rotate, 
     const glm::quat r0(1.0f, 0.0f, 0.0f, 0.0f);
     applyPivotDelta(p0, r0, p0 + move, glm::normalize(rotate * r0), scale);
     m_multiStart.clear();
-    endMultiEdit(roots.size() == 1 ? "Move" : "Move " + std::to_string(roots.size()) + " objects");
+    endMultiEdit("Move " + (roots.size() == 1 ? roots[0]->name() : counted(roots.size(), "object")));
     for (GameObject* o : roots) afterTransformEdit(*o);
 }
 
@@ -361,7 +361,7 @@ bool Editor::multiGizmo(const ViewProjector& view, DebugDraw& dd)
         applyPivotDelta(m_pivotStartPos, m_pivotStartRot, pt.position(), pt.rotation(), pt.localScale());
         if (ev == Gizmo::Event::Ended) {
             const char* what = m_gizmoOptions.mode == GizmoMode::Translate ? "Move" : m_gizmoOptions.mode == GizmoMode::Rotate ? "Rotate" : "Scale";
-            endMultiEdit(std::string(what) + " " + std::to_string(roots.size()) + " objects");
+            endMultiEdit(std::string(what) + " " + (roots.size() == 1 ? roots[0]->name() : counted(roots.size(), "object")));
             for (GameObject* o : roots) afterTransformEdit(*o);
             m_multiStart.clear();
         }

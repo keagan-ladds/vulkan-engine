@@ -173,6 +173,17 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **The editor's words and layout.** Every component, asset, panel, menu and dialog was gone over: plain names, units shown in
+  the fields, a tooltip on every field, and groups that open and close, with rarely used settings under Advanced.
+  How to write them, also for a game's own components: [docs/32-editor-text.md](docs/32-editor-text.md). Names in scene files
+  didn't change. New: `FieldRef::label()`, `unit()`, `header(text, closed)`, `TypeBuilder::title()`, `about()`.
+- **Numbers in the editor are ones people can picture.** Angles are shown in degrees, slopes as angles and noise frequencies as
+  sizes in meters; a 0 that means something says so ("Off", "Automatic"); fields without effect are greyed out. What is
+  stored didn't change. New: `FieldRef::radians()`, `asSlope()`, `asSize()`, `zero()`, `usableIf()`,
+  `alongGround()`, `structure()`, `notSaved()`. Tests: `scene.fields_shown`,
+  `panels` in `tools/test_editor.py`.
+- **Changed fields have a reset button** in the inspector and the Asset panel, and a component's menu resets or removes it.
+  The transform tools and snapping have a menu of their own, and there is a Help menu with every shortcut.
 - **Buffer addresses are always on** (`Device::bufferAddress`; every Vulkan 1.3 device has them).
   `DeviceOptionalExtensions::bufferDeviceAddress` is gone: remove it where you set it.
 - **Everything the build downloads is pinned to exact content**: libraries by SHA-256 or commit, GitHub actions by commit,
@@ -459,7 +470,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   *Upright*, and there is a *Flame* picture. Tests: `effects.area`, `effects.area_plays`, `effects.area_ground`.
 - **Effects quality**: `RendererSettings::effectsQuality`, a choice in `VideoSettings`, sets what effects may cost the graphics
   card. Over it, `vfx::EffectBudgetPass` makes the smallest give way first. Test: `effects.budget`.
-- **Turn into an effect file**, a button below a `ParticleEmitter` or `Fire` in the inspector (`vfx::effectOf()` in code).
+- **Convert to effect file**, a button below a `ParticleEmitter` or `Fire` in the inspector (`vfx::effectOf()` in code).
   Test: `effects` in `tools/test_editor.py`.
 - **Savanna's grass burns**: light it with G. The fire follows fuel, wind and slope, stops at bare ground and water, hurts, and
   leaves black ground that grows back; it is saved and the same for all players.
@@ -531,7 +542,7 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 - **Game projects: larger games.** `"code"` in `game.veproject` names the folder with the
   project's sources (default `code`); `GameModule::registerContent()` registers what a game
   makes in code before a scene loads or is cooked, `startScene()` picks the scene to start in;
-  `maxInstances` and `maxVisibleInstances` ("Room for instances") are project settings, used
+  `maxInstances` and `maxVisibleInstances` ("Memory limits") are project settings, used
   when packaging too. Heightmaps, biome maps and stamp images that scenes and prefabs name are
   packaged with them.
 - The editor draws at most 30 frames a second while the game runs beside it, so the game gets

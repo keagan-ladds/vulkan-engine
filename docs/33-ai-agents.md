@@ -76,6 +76,8 @@ A few general tools, not one for each thing the editor can do: an agent looks up
 | Assets and land | `asset_list`, `asset_read`, `asset_write`, `world_read`, `world_edit` |
 | Playing and looking | `play`, `input`, `camera`, `screenshot`, `video` |
 
+- **Values are as files store them**, where people see them in handier units: `types` says how (`stored`: a hill size is `1 / size`),
+  what the number is in (`unit`), what 0 means (`zeroMeans`) and that a field does nothing at the moment (`noEffectNow`).
 - **`scene_edit`** takes a list of operations and does all of them or none; together they are one undo step.
 - **`command_run`** runs any menu command. If it opens a dialog, a file dialog or a menu, the call comes back at
   once with what it shows, and `dialog` answers it. Nothing ever waits for a click nobody makes.

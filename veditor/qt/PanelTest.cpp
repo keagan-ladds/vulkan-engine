@@ -12,6 +12,7 @@
 #include <ve/core/Engine.hpp>
 #include <ve/core/Env.hpp>
 #include <ve/core/Window.hpp>
+#include <ve/physics/Physics.hpp>
 #include <ve/render/Renderer.hpp>
 #include <ve/scene/Components.hpp>
 #include <ve/scene/MeshComponents.hpp>
@@ -21,6 +22,7 @@
 #include <ve/world/Terrain.hpp>
 #include <ve/world/WorldStreamer.hpp>
 
+#include <QAbstractButton>
 #include <QAction>
 #include <ve/audio/Audio.hpp>
 
@@ -275,8 +277,8 @@ private:
             m_phase = 2;
         }
         if (m_phase == 2) {
-            if (waitFor(info().find("<b>LOD0") != std::string::npos && drawn() > 500)) return false;
-            check("near by, the model itself", info().find("<b>LOD0") != std::string::npos && drawn() > 500, info() + ", " + std::to_string(drawn()) + " pixels");
+            if (waitFor(info().find("<b>LOD 0") != std::string::npos && drawn() > 500)) return false;
+            check("near by, the model itself", info().find("<b>LOD 0") != std::string::npos && drawn() > 500, info() + ", " + std::to_string(drawn()) + " pixels");
             grab("preview", "panels_preview");
             auto* wireframe = in<QCheckBox>("preview", "previewWireframe");
             const QImage plain = in<QWidget>("preview", "previewPicture")->grab().toImage();
@@ -325,8 +327,8 @@ private:
             return false;
         }
         if (m_phase == 5) {
-            if (waitFor(info().find("<b>LOD0") != std::string::npos)) return false;
-            check("a level at any distance", info().find("<b>LOD0") != std::string::npos);
+            if (waitFor(info().find("<b>LOD 0") != std::string::npos)) return false;
+            check("a level at any distance", info().find("<b>LOD 0") != std::string::npos);
             ve::ModelSettings s;
             s.lodSwitches.x = 0.5f;
             m_editor.saveModelSettings("models/fence_post.gltf", s);
@@ -584,6 +586,28 @@ private:
         window.save(QString::fromStdString(std::string(*dir) + "/" + name + ".png"));
     }
 
+    /// VEDITOR_SHOTS: what a panel's scroll area holds, all of it.
+    void grabAll(const char* panel, const char* name)
+    {
+        const auto dir = ve::env::get("VEDITOR_SHOTS");
+        auto* area = m_shell.panel(panel)->findChild<QScrollArea*>();
+        if (dir && area && area->widget()) area->widget()->grab().save(QString::fromStdString(std::string(*dir) + "/" + name + ".png"));
+    }
+
+    /// VEDITOR_SHOTS: every menu of the menu bar, as it looks when it is open.
+    void grabMenus()
+    {
+        const auto dir = ve::env::get("VEDITOR_SHOTS");
+        if (!dir) return;
+        for (const QAction* entry : m_shell.menuBar()->actions()) {
+            QMenu* menu = entry->menu();
+            if (!menu) continue;
+            menu->popup(m_shell.mapToGlobal(QPoint(40, 40)));
+            menu->grab().save(QString::fromStdString(std::string(*dir) + "/menu_" + entry->text().remove('&').toLower().toStdString() + ".png"));
+            menu->close();
+        }
+    }
+
     /// VEDITOR_SHOTS: one panel.
     void grab(const char* panel, const char* name)
     {
@@ -645,6 +669,7 @@ private:
             check("Enter gives the keyboard back", field<FieldWidget>("PointLight.range") && !field<FieldWidget>("PointLight.range")->busy());
             check("the tree follows a new parent", sun && sun->parent() && sun->parent()->text(0) == "Crate");
             shot("panels");
+            grabMenus();
             m_editor.undo();
             // Keys reach the engine's window.
             viewKey(Qt::Key_E);
@@ -672,6 +697,7 @@ private:
             m_editor.select(nullptr);
             break;
         case 8:
+            check("the default layout gives the view the room", m_shell.panel("scene")->width() > m_shell.panel("inspector")->width() * 3 / 2, std::to_string(m_shell.panel("scene")->width()) + " and " + std::to_string(m_shell.panel("inspector")->width()));
             check("nothing selected, an empty inspector", !field<FieldWidget>("position") && tree()->selectedItems().isEmpty());
             check("still drawing", m_shell.engine().renderer().frameNumber() > m_frame);
             m_shell.showPanel("assets");
@@ -683,6 +709,15 @@ private:
             m_editor.browseTo("textures/mud_wall.png"); // (as "Show in browser" does)
             break;
         case 10: {
+            {
+                auto* assets = m_shell.panel("assets");
+                auto* folders = assets->findChild<QTreeWidget*>("assetFolders");
+                const QSize size = assets->size();
+                assets->resize(420, size.height());
+                check("a narrow panel keeps its files", folders->isHidden() && tile(""));
+                assets->resize(size);
+                check("and a wide one its folders", !folders->isHidden() && !tile(""));
+            }
             check("a file is shown in its folder", tile("textures/mud_wall.png") && tile("textures/mud_wall.png")->isSelected() && !tile("models/fence_post.gltf"));
             auto* mipmaps = m_shell.panel("assets")->findChild<QWidget*>("mipmaps");
             auto* save = m_shell.panel("assets")->findChild<QPushButton*>("import.Save");
@@ -761,6 +796,14 @@ private:
         }
         case 15:
             grab("settings", "panels_settings");
+            if (auto* tabs = m_shell.panel("settings")->findChild<QTabWidget*>()) {
+                const int at = tabs->currentIndex();
+                for (int i = 0; i < tabs->count(); ++i) {
+                    tabs->setCurrentIndex(i);
+                    grab("settings", ("settings_" + tabs->tabText(i).toLower().toStdString()).c_str());
+                }
+                tabs->setCurrentIndex(at);
+            }
             m_shell.resetLayout();
             check("closed again by the usual layout", !m_shell.panelVisible("settings") && m_shell.panelVisible("inspector") && m_shell.panelVisible("tools"));
             check("new data files", m_editor.createAsset("materials/test.material") && m_editor.createAsset("biomes/test.biome") && m_editor.createAsset("biomes/clearing.subbiome") && m_editor.createAsset("foliage/bush.foliage"));
@@ -850,11 +893,26 @@ private:
         case 23:
             viewMouse(QEvent::MouseButtonRelease, Qt::NoButton);
             shot("panels_terrain");
+            m_shell.showPanel("inspector"); // (fills and lays itself out while it is seen)
             break;
         case 24: {
             auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
             check("a stroke in the view", terrain->editedTiles() > 0, m_editor.undoLabel());
-            in<QPushButton>("tools", "button.Clear all edits")->click();
+            auto* rock = field<FieldWidget>("Terrain.rockMaterial.size");
+            auto* picture = field<FieldWidget>("Terrain.rockMaterial.albedo");
+            check("a struct's fields are shown", rock && picture && !rock->isEnabled() && picture->isEnabled()); // (numbers once there is a picture)
+            if (!picture) return finish();
+            drop(picture->findChild<QLineEdit*>(), "textures/mud_wall.png", {4, 4});
+            check("and kept in it", terrain->rockMaterial.albedo == "textures/mud_wall.png", terrain->rockMaterial.albedo);
+            m_editor.undo();
+            terrain = dynamic_cast<ve::Terrain*>(object("Terrain")); // (an undo can make it again)
+            check("undone", terrain && terrain->rockMaterial.albedo.empty());
+            check("its own collision bodies are not listed", terrain && terrain->getComponent<ve::Rigidbody>() && !field<FieldWidget>("Rigidbody.mass"));
+            check("waves are shown by their length", field<FieldWidget>("Terrain.waveLengthX") && !field<FieldWidget>("Terrain.waves"));
+            for (QAbstractButton* group : m_shell.panel("inspector")->findChildren<QAbstractButton*>("fieldGroup"))
+                if (group->text().contains("Rock textures")) group->click();
+            grabAll("inspector", "inspector_terrain");
+            in<QPushButton>("tools", "button.Clear hand edits")->click();
             break;
         }
         case 25: {
@@ -889,7 +947,7 @@ private:
         }
         case 26: {
             auto* edit = in<QPushButton>("tools", "button.Edit points");
-            check("a river has a curve", edit && in<QPushButton>("tools", "button.Profile"));
+            check("a river has a curve", edit && in<QPushButton>("tools", "button.Show height profile"));
             if (!edit) return finish();
             check("a new one's points can be moved at once", edit->isChecked() && m_editor.tools().splinePoints);
             m_editor.selectSplinePoint(1);
@@ -906,6 +964,7 @@ private:
             check("which change it", spline->points()[1].width == 2.5f && m_editor.undoLabel() == "Edit spline point", m_editor.undoLabel());
             lock->findChild<QCheckBox*>()->click();
             in<QPushButton>("tools", "button.Select all")->click();
+            m_shell.showPanel("inspector");
             capture();
             break;
         }
@@ -913,6 +972,7 @@ private:
             auto* spline = m_editor.selected()->getComponent<ve::Spline>();
             check("all of them", m_editor.selectedSplinePoints(*spline).size() == spline->points().size());
             shot("panels_river");
+            grabAll("inspector", "inspector_river");
             grab("river", "panels_profile");
             // Its lock, dragged up in the profile: found by its tooltip.
             auto* plot = in<QWidget>("river", "riverPlot");
@@ -958,17 +1018,17 @@ private:
                 m_phase = 2;
             }
             if (m_phase == 2) {
-                if (waitFor(m_editor.spreadStatus() == "Nowhere in the part shown")) return;
-                check("it lies nowhere yet", m_editor.spreadStatus() == "Nowhere in the part shown", m_editor.spreadStatus());
-                m_shell.panel("tools")->findChildren<QToolButton*>("button.Lay").first()->click();
+                if (waitFor(m_editor.spreadStatus() == "Doesn't occur in the area shown")) return;
+                check("it lies nowhere yet", m_editor.spreadStatus() == "Doesn't occur in the area shown", m_editor.spreadStatus());
+                m_shell.panel("tools")->findChildren<QToolButton*>("button.Place area").first()->click();
                 m_phase = 7;
                 --m_step;
                 return;
             }
             if (m_phase == 7) {
-                if (waitFor(m_editor.undoLabel().starts_with("Lay "))) return;
+                if (waitFor(m_editor.undoLabel().starts_with("Place "))) return;
                 const auto* whole = m_editor.selected() ? m_editor.selected()->getComponent<ve::TerrainMask>() : nullptr;
-                check("a biome can be laid somewhere", whole && std::any_of(terrain->biomes.begin(), terrain->biomes.end(), [&](const ve::TerrainBiome& b) { return b.name == whole->biome; }) && whole->subBiome.empty() && m_editor.undoLabel().starts_with("Lay "),
+                check("a biome can be laid somewhere", whole && std::any_of(terrain->biomes.begin(), terrain->biomes.end(), [&](const ve::TerrainBiome& b) { return b.name == whole->biome; }) && whole->subBiome.empty() && m_editor.undoLabel().starts_with("Place "),
                       m_editor.undoLabel() + ", " + (m_editor.selected() ? m_editor.selected()->name() : "nothing selected") + ", " + (whole ? whole->biome : "no mask"));
                 m_editor.undo();
                 m_editor.select(dynamic_cast<ve::Terrain*>(object("Terrain")));
@@ -977,14 +1037,14 @@ private:
                 return;
             }
             if (m_phase == 6) {
-                if (waitFor(m_shell.panel("tools")->findChildren<QToolButton*>("button.Lay").size() >= 2)) return;
-                m_shell.panel("tools")->findChildren<QToolButton*>("button.Lay").last()->click(); // (the biomes have one too)
+                if (waitFor(m_shell.panel("tools")->findChildren<QToolButton*>("button.Place area").size() >= 2)) return;
+                m_shell.panel("tools")->findChildren<QToolButton*>("button.Place area").last()->click(); // (the biomes have one too)
                 m_phase = 3;
             }
             if (m_phase == 3) {
                 if (waitFor(m_editor.spreadStatus().find('%') != std::string::npos)) return;
                 const auto* mask = object("clearing") ? object("clearing")->getComponent<ve::TerrainMask>() : nullptr;
-                check("an area of it was laid, and shows", mask && mask->subBiome == "clearing" && m_editor.undoLabel() == "Lay clearing" && m_editor.spreadStatus().find('%') != std::string::npos,
+                check("an area of it was laid, and shows", mask && mask->subBiome == "clearing" && m_editor.undoLabel() == "Place clearing" && m_editor.spreadStatus().find('%') != std::string::npos,
                       m_editor.undoLabel() + ", " + m_editor.spreadStatus());
                 capture();
                 m_phase = 5;
@@ -1012,7 +1072,7 @@ private:
             return;
         }
         case 30:
-            check("a probe too", in<QPushButton>("tools", "button.Capture again") && in<FieldWidget>("tools", "probes.show"));
+            check("a probe too", in<QPushButton>("tools", "button.Capture") && in<FieldWidget>("tools", "probes.show"));
             if (!m_shell.action("scene.world")) {
                 m_step = 34; // (built without it)
                 return;
@@ -1089,7 +1149,7 @@ private:
             break;
         case 35:
             m_editor.createObject({{"type", "GameObject"}, {"name", "Meadow"},
-                                   {"components", ve::Json::array({{{"type", "MusicPlayer"}, {"fields", ve::Json::object()}}, {{"type", "TerrainStamp"}, {"fields", ve::Json::object()}}})}},
+                                   {"components", ve::Json::array({{{"type", "MusicPlayer"}, {"fields", ve::Json::object()}}, {{"type", "TerrainStamp"}, {"fields", {{"noiseFrequency", 0.05}, {"noiseAmplitude", 1.0}}}}, {{"type", "FoliageArea"}, {"fields", ve::Json::object()}}})}},
                                   nullptr, "Create Meadow");
             m_editor.select(object("Meadow"));
             m_shell.showPanel("inspector");
@@ -1097,6 +1157,22 @@ private:
             break;
         case 36: {
             check("and stays there", m_shell.panelVisible("inspector") && m_shell.panel("inspector")->isVisible());
+            {
+                // Numbers people can picture, fields without effect greyed out, and a way back to the default.
+                const auto stamp = [this] { return object("Meadow")->getComponent<ve::TerrainStamp>(); };
+                auto* bumps = field<FieldWidget>("TerrainStamp.noiseFrequency");
+                auto* box = bumps ? bumps->findChild<NumberBox*>() : nullptr;
+                check("a frequency is shown as a size in meters", box && std::abs(box->value() - 20.0) < 0.01 && box->text().endsWith(" m"), box ? box->text().toStdString() : "");
+                if (!box) return finish();
+                type(bumps, "10");
+                check("and stored as a frequency", std::abs(stamp()->noiseFrequency - 0.1f) < 0.0001f, std::to_string(stamp()->noiseFrequency));
+                auto *width = field<FieldWidget>("FoliageArea.width"), *radius = field<FieldWidget>("FoliageArea.radius");
+                check("a field without effect is greyed out", width && radius && !width->isEnabled() && radius->isEnabled());
+                auto* reset = bumps->parentWidget()->findChild<QToolButton*>("resetField");
+                check("a field has a reset button", reset != nullptr);
+                if (reset) reset->click();
+                check("which goes back to the default", stamp()->noiseFrequency == ve::TerrainStamp().noiseFrequency, std::to_string(stamp()->noiseFrequency));
+            }
             auto* moods = field<FieldWidget>("MusicPlayer.moods");
             auto* painted = field<FieldWidget>("TerrainStamp.biome");
             auto* terrain = dynamic_cast<ve::Terrain*>(object("Terrain"));
@@ -1153,8 +1229,9 @@ private:
             check("it is set", object("Meadow")->getComponent<ve::TerrainStamp>()->biome == biome, object("Meadow")->getComponent<ve::TerrainStamp>()->biome);
             painted->show(biome, false);
             auto* goBiome = painted->findChild<QToolButton*>("goToAsset");
-            check("a biome's name goes to its file", goBiome && goBiome->isEnabled() && goBiome->toolTip().endsWith(".biome"), goBiome ? goBiome->toolTip().toStdString() : "");
+            check("a biome's name goes to its file", goBiome && goBiome->isEnabled() && goBiome->toolTip().contains(".biome"), goBiome ? goBiome->toolTip().toStdString() : "");
             grab("asset", "panels_ambience");
+            m_shell.showPanel("inspector"); // (a hidden panel makes an empty picture)
             if (const auto dir = ve::env::get("VEDITOR_SHOTS"))
                 m_shell.panel("inspector")->findChild<QScrollArea*>()->widget()->grab().save(QString::fromStdString(std::string(*dir) + "/panels_lists.png"));
             moods->findChildren<QWidget*>("listRow")[0]->findChild<QToolButton*>("listRemove")->click();

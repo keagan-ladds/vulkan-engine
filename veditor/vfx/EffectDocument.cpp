@@ -212,6 +212,21 @@ Json EffectDocument::standard(Place p, const FieldInfo& f) const
     return o ? f.get(o.get()) : Json();
 }
 
+bool EffectDocument::usable(Place p, const FieldInfo& f) const
+{
+    if (!f.usable) return true;
+    const auto o = made(p);
+    const ve::TypeInfo* t = type(p);
+    const Json* j = object(p);
+    if (!o || !t) return true;
+    if (j) {
+        const Json& fields = p.layer < 0 ? *j : member(*j, "fields", kNone);
+        for (const FieldInfo& other : t->fields)
+            if (const auto at = fields.find(other.name); at != fields.end()) other.set(o.get(), *at);
+    }
+    return f.usable(o.get());
+}
+
 Json EffectDocument::value(Place p, const FieldInfo& f) const
 {
     const auto o = made(p);

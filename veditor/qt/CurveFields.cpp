@@ -8,6 +8,7 @@
 #include <ve/core/Curve.hpp>
 
 #include <QColorDialog>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -155,7 +156,7 @@ public:
     {
         setObjectName("curve");
         setFixedHeight(84);
-        setToolTip("Drag the points. A double click adds one, or takes one away.");
+        setToolTip("Drag points to change the curve. Double-click to add or remove one.");
     }
     std::vector<ve::Curve::Key> list{{0.0f, 1.0f}};
     std::function<void()> onChange;
@@ -289,7 +290,7 @@ public:
     {
         setObjectName("gradient");
         setFixedHeight(40);
-        setToolTip("Click a mark to change its colour, drag it along. A double click adds one, or takes one away.");
+        setToolTip("Click a marker to edit its color, or drag it. Double-click to add or remove one.");
     }
     std::vector<ve::Gradient::Key> list{{0.0f, glm::vec4(1.0f)}};
     std::function<void()> onChange;
@@ -369,29 +370,32 @@ public:
         m_strip = new GradientStrip;
         column->addWidget(m_strip);
         m_key = new QWidget;
-        auto* row = rowOf(m_key);
+        auto* row = new QGridLayout(m_key);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(4);
+        row->setColumnStretch(2, 1);
         m_swatch = new QToolButton;
         m_swatch->setObjectName("gradientColour");
         m_swatch->setFixedSize(30, 22);
-        m_swatch->setToolTip("The colour of the chosen mark");
+        m_swatch->setToolTip("Color of the selected marker.");
         m_bright = new NumberBox(0.02);
         m_bright->setObjectName("gradientBrightness");
         m_bright->setRange(0.0, 10000.0);
-        m_bright->setToolTip("How bright it is: over 1 it glows");
+        m_bright->setToolTip("Brightness of the marker. Above 1 it glows.");
         m_opacity = new NumberBox(0.004);
         m_opacity->setObjectName("gradientOpacity");
         m_opacity->setRange(0.0, 1.0);
-        m_opacity->setToolTip("How much it covers: 0 = nothing, 1 = all");
+        m_opacity->setToolTip("Opacity of the marker. 0 is invisible, 1 is solid.");
         const auto named = [](const char* text) {
             auto* l = new QLabel(text);
             l->setObjectName("dim");
             return l;
         };
-        row->addWidget(m_swatch);
-        row->addWidget(named("bright"));
-        row->addWidget(m_bright, 1);
-        row->addWidget(named("opacity"));
-        row->addWidget(m_opacity, 1);
+        row->addWidget(m_swatch, 0, 0);
+        row->addWidget(named("Brightness"), 0, 1);
+        row->addWidget(m_bright, 0, 2);
+        row->addWidget(named("Opacity"), 1, 1);
+        row->addWidget(m_opacity, 1, 2);
         column->addWidget(m_key);
         m_strip->onChange = [this] { send(); };
         m_strip->onPick = [this] { showKey(); };

@@ -69,7 +69,7 @@ void Package::cancel()
 {
     m_process.kill();
     m_step = Step::Idle;
-    m_status = "Cancelled";
+    m_status = "Packaging canceled";
 }
 
 bool Package::fail(const std::string& why)
@@ -117,7 +117,7 @@ bool Package::update()
         text << old.rdbuf();
         old.close();
         if (text.str() != source) std::ofstream(m_source / "main.cpp", std::ios::binary) << source;
-        return run(Step::Configure, "Configuring", m_tools->cmake, configureArguments(*m_tools, m_source, m_out, true));
+        return run(Step::Configure, "Preparing the build", m_tools->cmake, configureArguments(*m_tools, m_source, m_out, true));
     }
     const bool alive = m_process.running();
     m_output += m_process.takeOutput();
@@ -125,20 +125,20 @@ bool Package::update()
     const bool ok = m_process.exitCode() == 0;
     switch (m_step) {
     case Step::Configure:
-        if (!ok) return fail("CMake failed (see the output)");
-        return run(Step::Compile, "Compiling the game, optimised", m_tools->ninja,
+        if (!ok) return fail("Couldn't package the game: the build couldn't be prepared. See the package output.");
+        return run(Step::Compile, "Compiling the game", m_tools->ninja,
                    {"-C", m_out.generic_string(), "-j", std::to_string(std::max(1u, ve::jobs::hardwareThreads() - 2))});
     case Step::Compile: {
         if (!ok) {
             const auto messages = parseBuildOutput(m_output, m_out);
-            return fail(messages.empty() ? "The game doesn't compile (see the output)"
-                                         : "The game doesn't compile: " + messages[0].file.filename().string() + ":" + std::to_string(messages[0].line) + " " + messages[0].text);
+            return fail(messages.empty() ? "Couldn't package the game: its code doesn't compile. See the package output."
+                                         : "Couldn't package the game: its code doesn't compile. " + messages[0].file.filename().string() + ":" + std::to_string(messages[0].line) + " " + messages[0].text);
         }
         fs::path game;
         std::error_code ec;
         for (const auto& e : fs::directory_iterator(m_out / "bin", ec))
             if (e.path().extension() == ".exe" && e.path().stem() != "vecook") game = e.path();
-        if (game.empty()) return fail("The build made no program");
+        if (game.empty()) return fail("Couldn't package the game: the build made no program. See the package output.");
         if (m_folder.empty()) m_folder = m_project.folder / "builds" / game.stem();
         std::vector<std::string> arguments = {"--cook", "--quiet", "--out", (m_project.generated() / "cooked").string(), "--package", m_folder.string(),
                                               "--game", game.stem().string()};
@@ -148,13 +148,13 @@ bool Package::update()
         text << scene.rdbuf();
         if (text.str().find("\"Terrain\"") != std::string::npos) arguments.insert(arguments.end(), {"--world", m_project.startScene});
         arguments.push_back(m_project.assets().string());
-        return run(Step::Cook, "Cooking the assets", game, arguments);
+        return run(Step::Cook, "Processing the assets", game, arguments);
     }
     case Step::Cook:
-        if (!ok) return fail("Cooking the assets failed (see the output)");
+        if (!ok) return fail("Couldn't package the game: its assets couldn't be processed. See the package output.");
         m_step = Step::Idle;
         m_ok = true;
-        m_status = "Packaged into " + m_folder.string();
+        m_status = "Packaged the game in " + m_folder.string();
         return true;
     default: return false;
     }

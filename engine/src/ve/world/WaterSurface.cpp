@@ -617,15 +617,25 @@ void registerWaterSurfaceTypes(TypeRegistry& r)
 {
     r.add<WaterSurface>("WaterSurface", [](TypeBuilder<WaterSurface>& t) {
         t.category("World");
-        t.field("step", &WaterSurface::step).range(0.5f, 64.0f).speed(0.05f).tooltip("near: metres between a river's cross-sections");
-        t.field("across", &WaterSurface::across).range(0.25f, 64.0f).speed(0.05f).tooltip("near: metres between a river's vertices across it");
-        t.field("lakeCell", &WaterSurface::lakeCell).range(0.5f, 64.0f).speed(0.05f).tooltip("near: a lake's grid cell (m)");
-        t.field("overlap", &WaterSurface::overlap).range(0.0f, 20.0f).speed(0.05f).tooltip("the surface reaches this far under the banks (m)");
-        t.field("nearDistance", &WaterSurface::nearDistance).range(0.0f, 100000.0f).speed(1.0f).tooltip("the near level within this (m)");
-        t.field("midStep", &WaterSurface::midStep).range(0.5f, 64.0f).speed(0.05f).tooltip("mid: metres between cross-sections (and lake cells)");
-        t.field("farDistance", &WaterSurface::farDistance).range(0.0f, 100000.0f).speed(1.0f).tooltip("the far level beyond this (m)");
-        t.field("farStep", &WaterSurface::farStep).range(0.5f, 64.0f).speed(0.05f).tooltip("far: metres between cross-sections (and lake cells)");
-        t.field("hysteresis", &WaterSurface::hysteresis).range(0.0f, 1000.0f).speed(0.5f).tooltip("level changes this far past the switch (m)");
+        t.about("Draws the surface of every river and lake in the scene. These settings trade detail for speed.");
+        t.field("nearDistance", &WaterSurface::nearDistance).range(0.0f, 100000.0f).speed(1.0f).label("Near detail distance").unit("m")
+            .tooltip("Water closer than this to the camera is drawn in full detail.");
+        t.field("farDistance", &WaterSurface::farDistance).range(0.0f, 100000.0f).speed(1.0f).label("Far detail distance").unit("m")
+            .tooltip("Water beyond this distance is drawn with the simplest mesh and shading.");
+        t.field("step", &WaterSurface::step).range(0.5f, 64.0f).speed(0.05f).header("Near detail").label("River length step").unit("m")
+            .tooltip("Distance between mesh points along a river. Lower follows bends more closely and costs more.");
+        t.field("across", &WaterSurface::across).range(0.25f, 64.0f).speed(0.05f).label("River width step").unit("m")
+            .tooltip("Distance between mesh points across a river.");
+        t.field("lakeCell", &WaterSurface::lakeCell).range(0.5f, 64.0f).speed(0.05f).label("Lake cell size").unit("m")
+            .tooltip("Size of the grid cells of a lake.");
+        t.field("midStep", &WaterSurface::midStep).range(0.5f, 64.0f).speed(0.05f).header("Mid and far detail").label("Mid step").unit("m")
+            .tooltip("Distance between mesh points of rivers and lakes between the near and far distances.");
+        t.field("farStep", &WaterSurface::farStep).range(0.5f, 64.0f).speed(0.05f).label("Far step").unit("m")
+            .tooltip("Distance between mesh points of rivers and lakes beyond the far distance.");
+        t.field("overlap", &WaterSurface::overlap).range(0.0f, 20.0f).speed(0.05f).header("Advanced", true).label("Bank overlap").unit("m")
+            .tooltip("How far the surface reaches under the banks. Raise it if gaps show along the shore.");
+        t.field("hysteresis", &WaterSurface::hysteresis).range(0.0f, 1000.0f).speed(0.5f).label("Switch margin").unit("m")
+            .tooltip("Extra distance before the detail changes, so that it does not flicker back and forth.");
         t.onChanged([](WaterSurface& w) { w.markDirty(); });
     });
 }

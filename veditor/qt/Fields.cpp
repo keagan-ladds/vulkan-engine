@@ -43,6 +43,9 @@ using ve::Json;
 // Numbers
 // -----------------------------------------------------------------------------
 
+// Values that stand for "no limit" in components (1e6 and more) are shown in words.
+static constexpr double kUnlimited = 1e6;
+
 NumberBox::NumberBox(double speed, bool whole) : m_speed(speed)
 {
     setDecimals(whole ? 0 : 4);
@@ -51,6 +54,7 @@ NumberBox::NumberBox(double speed, bool whole) : m_speed(speed)
     setKeyboardTracking(false);
     setFocusPolicy(Qt::StrongFocus);
     setSingleStep(whole ? 1.0 : std::max(speed, 0.001) * 10.0);
+    lineEdit()->setTextMargins(3, 0, 0, 0); // (starts where the text of other fields does)
     setMinimumWidth(40);
     lineEdit()->installEventFilter(this);
     lineEdit()->setCursor(Qt::SizeHorCursor);
@@ -67,12 +71,35 @@ NumberBox::NumberBox(double speed, bool whole) : m_speed(speed)
 
 QString NumberBox::textFromValue(double value) const
 {
+    if (value == 0.0 && !m_zero.isEmpty()) return m_zero;
+    if (std::abs(value) >= kUnlimited) return "No limit";
     QString text = QString::number(value, 'f', decimals());
     if (text.contains('.')) {
         while (text.endsWith('0')) text.chop(1);
         if (text.endsWith('.')) text.chop(1);
     }
-    return text == "-0" ? "0" : text;
+    return (text == "-0" ? "0" : text) + m_unit;
+}
+
+// (The unit is part of the text, not Qt's suffix: "No limit" and "Off" have none.)
+QString NumberBox::numberIn(const QString& text) const
+{
+    const QString unit = m_unit.trimmed(), all = text.trimmed();
+    return !unit.isEmpty() && all.endsWith(unit) ? all.chopped(unit.size()).trimmed() : all;
+}
+
+double NumberBox::valueFromText(const QString& text) const
+{
+    if (!m_zero.isEmpty() && text == m_zero) return 0.0;
+    return text == "No limit" ? value() : QDoubleSpinBox::valueFromText(numberIn(text));
+}
+
+QValidator::State NumberBox::validate(QString& text, int& at) const
+{
+    if (text == "No limit" || (!m_zero.isEmpty() && text == m_zero)) return QValidator::Acceptable;
+    QString number = numberIn(text);
+    int end = std::min(at, int(number.size()));
+    return QDoubleSpinBox::validate(number, end);
 }
 
 bool NumberBox::busy() const { return m_dragging || m_pressed || hasFocus(); }
@@ -103,6 +130,18 @@ void NumberBox::stepBy(int steps)
 {
     QDoubleSpinBox::stepBy(steps);
     if (std::exchange(m_changed, false) && onDone) onDone();
+}
+
+void NumberBox::setUnit(const QString& unit)
+{
+    m_unit = unit.isEmpty() || unit == "°" || unit == "%" ? unit : " " + unit;
+    lineEdit()->setText(textFromValue(value()));
+}
+
+void NumberBox::setZero(const QString& text)
+{
+    m_zero = text;
+    lineEdit()->setText(textFromValue(value()));
 }
 
 bool NumberBox::eventFilter(QObject* object, QEvent* event)
@@ -157,40 +196,54 @@ QHBoxLayout* rowLayout(QWidget* widget)
 
 class NumberField : public FieldWidget {
 public:
-    explicit NumberField(const FieldInfo& f) : m_whole(f.kind == FieldKind::Int)
+    explicit NumberField(const FieldInfo& f) : m_whole(f.kind == FieldKind::Int), m_shown(f.shown)
     {
-        m_box = new NumberBox(f.speed, m_whole);
-        if (f.max > f.min) m_box->setRange(f.min, f.max);
-        m_box->onChange = [this] { onChange(m_whole ? Json(int(std::lround(m_box->value()))) : Json(float(m_box->value()))); };
+        using ve::FieldShown;
+        m_box = new NumberBox(m_shown == FieldShown::AsStored ? f.speed : 0.5, m_whole);
+        if (m_shown != FieldShown::AsStored) m_box->setDecimals(m_shown == FieldShown::Size ? 2 : 1);
+        if (m_shown == FieldShown::Size) m_box->setRange(0.0, kUnlimited * 0.1); // (a frequency: 0 = none)
+        else if (f.max > f.min) m_box->setRange(ve::toShown(m_shown, f.min), ve::toShown(m_shown, f.max));
+        m_box->setUnit(QString::fromStdString(f.unit));
+        m_box->setZero(QString::fromStdString(f.zero));
+        m_box->onChange = [this, f] {
+            if (m_whole) return onChange(int(std::lround(m_box->value())));
+            double value = ve::toStored(m_shown, m_box->value());
+            if (m_shown != FieldShown::AsStored && f.max > f.min) value = std::clamp(value, double(f.min), double(f.max));
+            onChange(float(value));
+        };
         m_box->onDone = [this] { onDone(); };
         rowLayout(this)->addWidget(m_box);
     }
     void display(const Json& value, bool) override
     {
-        if (value.is_number()) m_box->show(value.get<double>());
+        if (value.is_number()) m_box->show(ve::toShown(m_shown, value.get<double>()));
     }
     bool busy() const override { return m_box->busy(); }
 
 private:
     NumberBox* m_box;
     bool m_whole;
+    ve::FieldShown m_shown;
 };
 
 class VectorField : public FieldWidget {
 public:
-    VectorField(int size, float speed, float min, float max, bool fromTo = false)
+    VectorField(int size, float speed, float min, float max, bool fromTo = false, const std::string& unit = {}, bool ground = false)
     {
-        static const char* names[] = {"X", "Y", "Z", "W"};
+        const char* names[] = {"X", ground ? "Z" : "Y", "Z", "W"};
         auto* layout = rowLayout(this);
         for (int i = 0; i < size; ++i) {
-            auto* tag = new QLabel(!fromTo ? names[i] : i == 0 ? "from" : "to");
+            auto* tag = new QLabel(!fromTo ? names[i] : i == 0 ? "From" : "To");
             tag->setObjectName(fromTo ? QString("rangeEnd") : QString("axis") + names[i]);
             tag->setAlignment(Qt::AlignCenter);
             if (fromTo) tag->setContentsMargins(4, 0, 4, 0);
             else tag->setFixedWidth(16);
+            tag->setSizePolicy(tag->sizePolicy().horizontalPolicy(), QSizePolicy::Expanding);
             auto* box = new NumberBox(speed);
+            box->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding); // (as high as its tag)
             box->setObjectName("axisValue");
             if (max > min) box->setRange(min, max);
+            if (size == 2) box->setUnit(QString::fromStdString(unit)); // (three are too narrow for it: the label says it)
             box->onChange = [this] {
                 Json value = Json::array();
                 for (const NumberBox* b : m_boxes) value.push_back(float(b->value()));
@@ -283,7 +336,8 @@ public:
     explicit GoToButton(FieldHost& host) : m_host(host)
     {
         setObjectName("goToAsset");
-        setText(QString(QChar(0x2197)));
+        setIcon(veditor::icon("open", QColor(0xa8, 0xa8, 0xa8)));
+        setIconSize({13, 13});
         setFixedWidth(20);
         setAsset({});
         connect(this, &QToolButton::clicked, this, [this] { m_host.goTo(std::string(m_asset), this); });
@@ -294,7 +348,7 @@ public:
         if (path == m_asset && !toolTip().isEmpty()) return;
         m_asset = path;
         setEnabled(m_host.canGoTo(path) && !path.empty());
-        setToolTip(path.empty() ? "Goes to the file, once there is one" : "Go to " + QString::fromStdString(path));
+        setToolTip(path.empty() ? "No file chosen." : "Opens " + QString::fromStdString(path) + " in its editor.");
     }
 
 private:
@@ -317,8 +371,9 @@ public:
         if (m_filter.empty()) return;
         m_edit->installEventFilter(this); // (assets are dropped on it)
         auto* browse = new QToolButton;
-        browse->setText("...");
-        browse->setToolTip("Choose a file");
+        browse->setIcon(icon("folder", QColor(0xa8, 0xa8, 0xa8)));
+        browse->setIconSize({14, 14});
+        browse->setToolTip("Choose a file.");
         layout->addWidget(browse);
         m_goTo = new GoToButton(host);
         layout->addWidget(m_goTo);
@@ -398,7 +453,7 @@ public:
         if (known == m_unknown) {
             m_unknown = !known;
             setStyleSheet(known ? QString() : QString("QComboBox { color: %1; }").arg(colors::kWarning.name()));
-            setToolTip(known ? QString() : "There is nothing with this name here");
+            setToolTip(known ? QString() : "Nothing with this name exists in the scene or project.");
         }
         update();
     }
@@ -520,13 +575,14 @@ public:
         m_add = new QToolButton;
         m_add->setObjectName("listAdd");
         m_add->setText("+ Add");
-        m_add->setToolTip(files() ? "Add a file (or drop one here from the Assets panel)" : "Add one");
+        m_add->setToolTip(files() ? "Add a file. You can also drop one here from the Assets panel." : "Add an item.");
         row->addWidget(m_add);
         row->addStretch(1);
         if (!f.list.valueName.empty()) {
-            auto* note = new QLabel(QString::fromStdString(f.list.valueName));
-            note->setObjectName("dim");
-            row->addWidget(note);
+            m_note = new QLabel(QString::fromStdString(f.list.valueName)); // (says what the numbers above it are)
+            m_note->setObjectName("dim");
+            m_note->setContentsMargins(0, 0, 24, 0);
+            row->addWidget(m_note);
         }
         m_layout->addWidget(foot);
         connect(m_add, &QToolButton::clicked, this, [this] { addOne(); });
@@ -618,7 +674,7 @@ private:
             const QString name = QString::fromStdString(c.value);
             menu.addAction(QString(name).replace('&', "&&") + (c.note.empty() ? "" : "    " + QString::fromStdString(c.note)))->setData(name);
         }
-        if (menu.isEmpty()) menu.addAction(names.empty() ? "There is nothing to choose here" : "All of them are listed")->setEnabled(false);
+        if (menu.isEmpty()) menu.addAction(names.empty() ? "Nothing to choose from" : "Everything is already in the list")->setEnabled(false);
         if (m_field.otherNames) {
             menu.addSeparator();
             menu.addAction("Other name...");
@@ -679,7 +735,8 @@ private:
     {
         auto* b = new QToolButton;
         b->setObjectName(name);
-        b->setText(text);
+        if (text == "...") b->setIcon(icon("folder", QColor(0xa8, 0xa8, 0xa8)));
+        else b->setText(text);
         b->setToolTip(tip);
         b->setFixedWidth(20);
         connect(b, &QToolButton::clicked, this, std::move(run));
@@ -708,6 +765,7 @@ private:
             r.holder->deleteLater();
         }
         m_rows.clear();
+        if (m_note) m_note->setVisible(!m_items.empty());
         const ve::FieldList& list = m_field.list;
         for (size_t i = 0; i < m_items.size(); ++i) {
             Row r;
@@ -761,9 +819,9 @@ private:
             } else if (list.value == Value::Range) {
                 r.side = new ListBox;
                 r.side->setObjectName("rangeSide");
-                r.side->addItems({"within", "not within"});
+                r.side->addItems({"Within", "Not within"});
                 r.side->setCurrentIndex(turned(item.name) ? 1 : 0);
-                r.side->setToolTip("Only where it is from the first number to the second, or only where it isn't");
+                r.side->setToolTip("Within: only inside this range. Not within: only outside it.");
                 connect(r.side, &QComboBox::activated, this, [this, i](int index) {
                     m_items[i].name = (index == 1 ? "!" : "") + plain(m_items[i].name);
                     changed(false);
@@ -774,7 +832,7 @@ private:
                 r.text->setPlaceholderText(QString::fromStdString(list.valueName));
                 row->addWidget(r.text, 3);
                 if (!m_field.assetFilter.empty())
-                    row->addWidget(button("listBrowse", "...", "Choose a file", [this, i] {
+                    row->addWidget(button("listBrowse", "...", "Choose a file.", [this, i] {
                         const auto path = chooseFile(m_items[i].value);
                         if (!path || i >= m_items.size()) return;
                         m_items[i].value = *path;
@@ -782,7 +840,7 @@ private:
                     }));
             } else if (m_items.size() > 1) {
                 for (const int step : {-1, 1}) {
-                    auto* move = button(step < 0 ? "listUp" : "listDown", QString(QChar(step < 0 ? 0x2191 : 0x2193)), step < 0 ? "Earlier" : "Later", [this, i, step] {
+                    auto* move = button(step < 0 ? "listUp" : "listDown", QString(QChar(step < 0 ? 0x2191 : 0x2193)), step < 0 ? "Move up." : "Move down.", [this, i, step] {
                         std::swap(m_items[i], m_items[i + size_t(step)]);
                         changed();
                     });
@@ -795,7 +853,7 @@ private:
                 r.goTo->setVisible(!r.choice);
                 row->addWidget(r.goTo);
             }
-            row->addWidget(button("listRemove", QString(QChar(0x00d7)), "Remove it", [this, i] {
+            row->addWidget(button("listRemove", QString(QChar(0x00d7)), "Remove this item.", [this, i] {
                 m_items.erase(m_items.begin() + std::ptrdiff_t(i));
                 changed();
             }));
@@ -835,14 +893,14 @@ private:
             return n;
         };
         const ve::FieldRange now = range.value_or(ve::FieldRange{c.min, c.max});
-        word("from");
-        r.low = box("rangeLow", now.low, "The smallest value");
+        word("From");
+        r.low = box("rangeLow", now.low, "Lowest value.");
         r.low->show(now.low);
-        word("to");
-        r.high = box("rangeHigh", now.high, "The largest value");
+        word("To");
+        r.high = box("rangeHigh", now.high, "Highest value.");
         r.high->show(now.high);
-        word("fades over");
-        r.soft = box("rangeSoft", std::max(now.soft, 0.0f), "How far beyond either end it takes to fade");
+        word("Fade");
+        r.soft = box("rangeSoft", std::max(now.soft, 0.0f), "Distance beyond each end over which the effect fades.");
         // (Not said: a tenth of the range, and shown so until it is changed.)
         r.soft->show(now.soft >= 0.0f ? now.soft : 0.1f * (now.high - now.low));
         if (!c.unit.empty()) word(QString::fromStdString(c.unit));
@@ -887,6 +945,7 @@ private:
     FieldInfo m_field;
     QVBoxLayout* m_layout;
     QToolButton* m_add;
+    QLabel* m_note = nullptr;
     std::string m_text; ///< the field's, as it was shown or changed last
     std::vector<ve::FieldItem> m_items;
     std::vector<Row> m_rows;
@@ -915,6 +974,13 @@ public:
     }
     bool busy() const override { return m_choosing; }
 
+protected:
+    void changeEvent(QEvent* event) override
+    {
+        FieldWidget::changeEvent(event);
+        if (event->type() == QEvent::EnabledChange && m_value.size() >= 3) paint();
+    }
+
 private:
     float brightest() const { return std::max({1.0f, m_value[0].get<float>(), m_value[1].get<float>(), m_value[2].get<float>()}); }
     QColor color() const
@@ -927,8 +993,10 @@ private:
     }
     void paint()
     {
-        m_button->setStyleSheet(QString("QToolButton { background: %1; border: 1px solid #454545; border-radius: 4px; }").arg(color().name()));
-        m_button->setToolTip(QString::fromStdString(m_value.dump()) + "  (linear)");
+        // (One without effect is mostly the panel's own grey.)
+        const QColor full = color(), shown = isEnabled() ? full : QColor((full.red() + 3 * 0x26) / 4, (full.green() + 3 * 0x26) / 4, (full.blue() + 3 * 0x26) / 4);
+        m_button->setStyleSheet(QString("QToolButton { background: %1; border: 1px solid %2; border-radius: 4px; }").arg(shown.name(), isEnabled() ? "#454545" : "#333333"));
+        m_button->setToolTip(QString("Click to change the color.\nRed %1, green %2, blue %3").arg(m_value[0].get<double>(), 0, 'g', 3).arg(m_value[1].get<double>(), 0, 'g', 3).arg(m_value[2].get<double>(), 0, 'g', 3));
     }
     void choose()
     {
@@ -1019,7 +1087,7 @@ FieldWidget* newFieldWidget(FieldHost& host, const FieldInfo& f)
     case FieldKind::Bool: return new BoolField;
     case FieldKind::Int:
     case FieldKind::Float: return new NumberField(f);
-    case FieldKind::Vec2: return new VectorField(2, f.speed, f.min, f.max, f.fromTo);
+    case FieldKind::Vec2: return new VectorField(2, f.speed, f.min, f.max, f.fromTo, f.unit, f.alongGround);
     case FieldKind::Vec3: return new VectorField(3, f.speed, f.min, f.max);
     case FieldKind::Vec4: return new VectorField(4, f.speed, f.min, f.max);
     case FieldKind::Color3: return new ColorField(false);

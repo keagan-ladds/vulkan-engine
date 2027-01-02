@@ -16,6 +16,7 @@
 
 #include <QAction>
 #include <QMenu>
+#include <QTextDocumentFragment>
 
 #include <algorithm>
 
@@ -24,7 +25,11 @@ namespace veditor {
 using ve::Json;
 using Mode = ve::Editor::Mode;
 
-std::string agentPlain(const QString& text) { return QString(text).remove('&').section('\t', 0, 0).trimmed().toStdString(); }
+std::string agentPlain(const QString& text)
+{
+    if (Qt::mightBeRichText(text)) return QTextDocumentFragment::fromHtml(text).toPlainText().trimmed().toStdString();
+    return QString(text).remove('&').section('\t', 0, 0).trimmed().toStdString();
+}
 
 std::string agentBusy(Shell& shell)
 {

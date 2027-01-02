@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <set>
+#include <utility>
 #include <typeinfo>
 
 namespace veditor {
@@ -108,6 +109,7 @@ void walk(QWidget* root, QWidget* w, std::vector<Control>& out)
     const Kind kind = kindOf(*w);
     if (kind != Kind::Holder && !(w == root && kind == Kind::Canvas)) {
         Control c{w->objectName().toStdString(), kind, w, labelOf(w, root)};
+        if (c.id == "resetField") c.id = "Reset " + std::exchange(c.label, {});
         if (c.id.empty() || c.id.rfind("qt_", 0) == 0 || c.id == "sectionTitle") {
             c.id = c.label;
             if (const auto* b = qobject_cast<QAbstractButton*>(w); b && !plain(b->text()).empty()) c.id = plain(b->text());
@@ -762,7 +764,14 @@ std::vector<std::string> agentGaps(AgentServer& server, Shell& shell)
     // --- The types: described, made, seen in the inspector, read, and gone again with undo
     for (const bool components : {false, true})
         for (const ve::TypeInfo* t : ve::TypeRegistry::get().all(components)) {
-            call("types", {{"names", {t->name}}}, "The type " + t->name + " can't be described");
+            const AgentResult about = call("types", {{"names", {t->name}}}, "The type " + t->name + " can't be described");
+            for (const ve::FieldInfo& f : t->fields) {
+                if (f.hidden || about.failed) continue;
+                const std::string all = about.data.dump();
+                if (f.shown != ve::FieldShown::AsStored && all.find("\"stored\"") == std::string::npos) gaps.push_back("How " + t->name + "." + f.name + " is stored isn't said");
+                const ve::TypeInfo* part = f.structure.empty() ? nullptr : ve::TypeRegistry::get().find(f.structure);
+                if (part && all.find("\"" + part->fields.front().name + "\"") == std::string::npos) gaps.push_back("The fields of " + t->name + "." + f.name + " aren't described");
+            }
             if (t->isData || !t->creatable) continue;
             const Json what = components ? Json{{"op", "create"}, {"name", "agent test"}, {"position", {0, 5, 0}}, {"components", {t->name}}} : Json{{"op", "create"}, {"name", "agent test"}, {"position", {0, 5, 0}}, {"type", t->name}};
             const AgentResult made = call("scene_edit", {{"operations", Json::array({what})}}, "The type " + t->name + " can't be made");

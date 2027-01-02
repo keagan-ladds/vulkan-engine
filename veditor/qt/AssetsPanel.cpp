@@ -14,10 +14,13 @@
 #include <ve/core/Engine.hpp>
 #include <ve/editor/Editor.hpp>
 
+#include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QFontMetrics>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -27,11 +30,13 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSplitter>
 #include <QStyle>
+#include <QTextLayout>
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -53,8 +58,43 @@ using ve::Json;
 
 constexpr int kPath = Qt::UserRole, kFolder = Qt::UserRole + 1, kPictured = Qt::UserRole + 2;
 constexpr int kPicture = 128; ///< tiles' pictures are made at this size (pixels)
+constexpr int kHeadPicture = 64; ///< the picture over the details (pixels)
 
 QString leaf(const std::string& path) { return QString::fromStdString(path.substr(path.rfind('/') + 1)); }
+
+/// What a tile calls a file. The extension is left out where the tag on the tile says what it is; kinds
+/// that have a picture of their own instead keep it.
+QString tileName(const std::string& path)
+{
+    const QString name = leaf(path);
+    const AssetType type = ve::assetTypeOf(path);
+    const bool tagged = type != AssetType::Model && type != AssetType::Texture && type != AssetType::Prefab && type != AssetType::Other;
+    const qsizetype dot = name.lastIndexOf('.');
+    return tagged && dot > 0 ? name.left(dot) : name;
+}
+
+/// A name on at most two lines, cut off at the end of the second. It may break anywhere: file names have few spaces.
+QString twoLines(const QString& name, const QFont& font, int width)
+{
+    QTextLayout layout(name, font);
+    QTextOption option;
+    option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    layout.setTextOption(option);
+    layout.beginLayout();
+    QTextLine line = layout.createLine();
+    if (line.isValid()) line.setLineWidth(width);
+    const int first = line.isValid() ? line.textLength() : int(name.size());
+    layout.endLayout();
+    if (first >= name.size()) return name;
+    return name.left(first).trimmed() + "\n" + QFontMetrics(font).elidedText(name.mid(first), Qt::ElideRight, width);
+}
+
+/// Text that may break after the separators of a path, for labels that only break between words.
+QString breakable(QString text)
+{
+    for (const char c : {'/', '_', '-', '.'}) text.replace(QChar(c), QString(QChar(c)) + QChar(0x200b));
+    return text;
+}
 
 QColor colorOf(uint32_t c) // (ABGR)
 {
@@ -159,8 +199,8 @@ public:
         setMovement(QListView::Static);
         setResizeMode(QListView::Adjust);
         setUniformItemSizes(true);
-        setTextElideMode(Qt::ElideMiddle);
-        setWordWrap(false);
+        setTextElideMode(Qt::ElideRight);
+        setWordWrap(false); // (the names come with their line breaks: twoLines)
         setDragEnabled(true);
         setDragDropMode(QAbstractItemView::DragOnly);
         setContextMenuPolicy(Qt::CustomContextMenu);
@@ -210,7 +250,7 @@ public:
         auto* size = new QSlider(Qt::Horizontal);
         size->setRange(40, kPicture);
         size->setMaximumWidth(120);
-        size->setToolTip("Size of the tiles");
+        size->setToolTip("Thumbnail size.");
         m_count = new QLabel;
         m_count->setObjectName("dim");
         auto* top = new QHBoxLayout;
@@ -226,15 +266,17 @@ public:
         m_folders->setHeaderHidden(true);
         m_folders->setIndentation(14);
         m_tiles = new Tiles;
+        m_tiles->setMinimumWidth(150);
         m_details = new Form(shell);
         m_details->setObjectName("assetDetails");
+        m_details->setMinimumWidth(320);
         auto* split = new QSplitter;
         split->setHandleWidth(2);
         split->addWidget(m_folders);
         split->addWidget(m_tiles);
         split->addWidget(m_details);
         split->setStretchFactor(1, 1);
-        split->setSizes({180, 600, 290});
+        split->setSizes({180, 600, 320});
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
@@ -283,13 +325,12 @@ private:
     {
         if (std::exchange(m_requests, m_editor.browseRequests()) != m_editor.browseRequests()) reveal(m_editor.browsedAsset()); // (a button somewhere else)
         if (!isVisible()) return;
-        const std::vector<AssetFile>& files = m_editor.assetFiles(); // (also keeps the list fresh)
+        m_editor.assetFiles(); // (keeps the list fresh)
         if (m_version != m_editor.assetListVersion()) {
             m_version = m_editor.assetListVersion();
             fillTypes();
             fillFolders();
             fillTiles();
-            m_count->setText(QString("%1 files").arg(files.size()));
         }
         showPictures();
         m_details->refresh();
@@ -347,6 +388,13 @@ private:
         if (it != m_folderItems.end()) m_folders->setCurrentItem(it->second);
     }
 
+    /// The folder a folder is in ("" = the assets themselves).
+    static std::string above(const std::string& folder)
+    {
+        const size_t slash = folder.rfind('/');
+        return slash == std::string::npos ? std::string() : folder.substr(0, slash);
+    }
+
     void fillTiles()
     {
         m_filling = true;
@@ -358,22 +406,27 @@ private:
         const std::string extension = chosen.typeId() == QMetaType::QString ? chosen.toString().toStdString() : std::string(); // (a registered type)
         const int type = extension.empty() ? chosen.toInt() : int(AssetType::Custom);
         auto add = [this](const std::string& path, const QPixmap& tile, bool folder) {
-            auto* item = new QListWidgetItem(tileIcon(tile), leaf(path), m_tiles);
+            auto* item = new QListWidgetItem(tileIcon(tile), QString(), m_tiles);
+            item->setTextAlignment(Qt::AlignHCenter | Qt::AlignTop);
             item->setData(kPath, QString::fromStdString(path));
             item->setData(kFolder, folder);
             item->setToolTip(QString::fromStdString(path));
             if (folder) item->setFlags(item->flags() & ~Qt::ItemIsDragEnabled);
+            layOut(item);
             return item;
         };
+        if (words.isEmpty() && type < 0 && m_folders->isHidden() && !m_folder.empty()) add(above(m_folder), folderTile(), true)->setToolTip("The folder above");
         if (words.isEmpty() && type < 0)
             for (const std::string& f : m_editor.assetFolders())
-                if (!f.empty() && (f.rfind('/') == std::string::npos ? "" : f.substr(0, f.rfind('/'))) == m_folder) add(f, folderTile(), true);
+                if (!f.empty() && above(f) == m_folder) add(f, folderTile(), true);
         QListWidgetItem* selected = nullptr;
+        int found = 0;
         for (const AssetFile& f : m_editor.assetFiles()) {
             if (type >= 0 && (int(f.type) != type || !f.path.ends_with(extension))) continue;
             const QString path = QString::fromStdString(f.path);
             const bool here = words.isEmpty() ? f.folder == m_folder : std::all_of(words.begin(), words.end(), [&](const QString& w) { return path.contains(w, Qt::CaseInsensitive); });
             if (!here) continue;
+            ++found;
             const auto made = m_pictures.find(f.path);
             QListWidgetItem* item = add(f.path, made != m_pictures.end() ? made->second : badge(f.path), false);
             item->setData(kPictured, made != m_pictures.end());
@@ -381,13 +434,39 @@ private:
         }
         if (selected) m_tiles->setCurrentItem(selected);
         if (shown == m_tilesOf) m_tiles->verticalScrollBar()->setValue(scrolled);
+        // A search looks in every folder: none is the open one meanwhile.
+        const auto at = m_folderItems.find(m_folder);
+        QTreeWidgetItem* open = words.isEmpty() && at != m_folderItems.end() ? at->second : nullptr;
+        if (open != m_folders->currentItem()) m_folders->setCurrentItem(open);
+        if (!open) m_folders->clearSelection();
+        const int files = int(m_editor.assetFiles().size());
+        m_count->setText(words.isEmpty() ? QString(files == 1 ? "%1 file" : "%1 files").arg(files) : QString(found == 1 ? "%1 result in all assets" : "%1 results in all assets").arg(found));
         m_filling = false;
     }
 
     void setTileSize(int pixels)
     {
         m_tiles->setIconSize({pixels, pixels});
-        m_tiles->setGridSize({pixels + 26, pixels + 32});
+        m_tiles->setGridSize({pixels + 26, pixels + 18 + 2 * m_tiles->fontMetrics().lineSpacing()});
+        for (int row = 0; row < m_tiles->count(); ++row) layOut(m_tiles->item(row));
+    }
+
+    /// Fits a tile's size and name to the size of the pictures.
+    void layOut(QListWidgetItem* item)
+    {
+        const std::string path = item->data(kPath).toString().toStdString();
+        item->setSizeHint(m_tiles->gridSize() - QSize(4, 4));
+        item->setText(twoLines(!item->data(kFolder).toBool() ? tileName(path) : !m_folder.empty() && path == above(m_folder) ? QString("..") : leaf(path), m_tiles->font(), m_tiles->iconSize().width() + 10));
+    }
+
+    /// A narrow panel keeps its files: the folders go (they are among the tiles too, with ".." to go up).
+    void resizeEvent(QResizeEvent* event) override
+    {
+        QWidget::resizeEvent(event);
+        const bool wide = width() >= 620;
+        if (wide != m_folders->isHidden()) return;
+        m_folders->setVisible(wide);
+        fillTiles();
     }
 
     /// Asks for the pictures of the tiles that can be seen, and shows the ones that are made.
@@ -411,7 +490,7 @@ private:
             }
         }
         if (const auto made = m_pictures.find(m_selected); made != m_pictures.end() && m_picture && !m_pictured) {
-            m_picture->setPixmap(made->second.scaled(84, 84, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            m_picture->setPixmap(made->second.scaled(kHeadPicture, kHeadPicture, Qt::KeepAspectRatio, Qt::SmoothTransformation));
             m_pictured = true;
         }
     }
@@ -450,7 +529,7 @@ private:
             const std::string path = item->data(kPath).toString().toStdString();
             menu.addAction("Open", [this, path] { openFolder(path); });
             addNewMenu(menu, path);
-            menu.addAction("Show in the file manager", [show, folder = assets / path] { show(folder); });
+            menu.addAction("Show in Explorer", [show, folder = assets / path] { show(folder); });
         } else if (item) {
             const std::string path = item->data(kPath).toString().toStdString();
             if (const QString what = actionName(path); !what.isEmpty()) menu.addAction(what, [this, path] { use(path); })->setEnabled(editing());
@@ -458,7 +537,7 @@ private:
                 menu.addAction("Add to the scene", [this, path] { m_editor.placeAsset(path, m_editor.placePoint()); })->setEnabled(editing());
             if (canPreview(path)) menu.addAction("Preview", [this, path] { previewAsset(m_shell, path); });
             menu.addAction("Copy path", [path] { QApplication::clipboard()->setText(QString::fromStdString(path)); });
-            menu.addAction("Show in the file manager", [this, show, path] {
+            menu.addAction("Show in Explorer", [this, show, path] {
                 try {
                     show(m_shell.engine().assets().resolve(path).parent_path());
                 } catch (const std::exception&) { // (deleted since)
@@ -467,7 +546,7 @@ private:
         } else {
             addNewMenu(menu, m_folder);
             menu.addSeparator();
-            menu.addAction("Show in the file manager", [show, folder = assets / m_folder] { show(folder); });
+            menu.addAction("Show in Explorer", [show, folder = assets / m_folder] { show(folder); });
             menu.addAction(m_shell.action("asset.refresh"));
         }
         m_shell.refreshCommands();
@@ -508,12 +587,12 @@ private:
             try {
                 if (!m_player.isOpen()) {
                     const auto clip = m_shell.engine().assets().loadAudio(path);
-                    if (!clip || !m_player.open(*clip)) return m_editor.showStatus(m_shell.engine().audio().available() ? "This sound can't be played: " + path : "There is no sound device");
+                    if (!clip || !m_player.open(*clip)) return m_editor.showStatus(ve::failureText("play " + path, m_shell.engine().audio().available() ? "the file is damaged or its format isn't supported" : "no audio device was found"));
                     m_heard = path;
                 }
                 m_player.play();
             } catch (const std::exception& e) {
-                m_editor.showStatus(e.what());
+                m_editor.showStatus(ve::failureText("play " + path, e.what()));
             }
         }
         showPlayer();
@@ -527,7 +606,7 @@ private:
         row->setContentsMargins(10, 0, 10, 8);
         m_seek = new SeekSlider;
         m_seek->setObjectName("assetSeek");
-        m_seek->setToolTip("Where it is: click or drag to go elsewhere");
+        m_seek->setToolTip("Playback position. Click or drag to jump.");
         m_time = new QLabel;
         m_time->setObjectName("assetTime");
         connect(m_seek, &QSlider::valueChanged, this, [this](int ms) { // (by the user: showPlayer blocks it)
@@ -567,7 +646,7 @@ private:
             m_heard.clear();
         }
         if (m_selected.empty()) {
-            auto* hint = new QLabel("Select a file to see it here.\nDouble-click: add it or open it.\nDrag: into the view, or onto a field.");
+            auto* hint = new QLabel("Select an asset to see its details.\n\nDouble-click an asset to open it or add it to the scene. Drag it into the view or onto a field to use it.");
             hint->setObjectName("dim");
             hint->setMargin(12);
             m_details->addWidget(hint);
@@ -579,10 +658,15 @@ private:
         auto* row = new QHBoxLayout(head);
         row->setContentsMargins(10, 8, 10, 6);
         m_picture = new QLabel;
-        m_picture->setPixmap(badge(path).scaled(84, 84, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        m_picture->setPixmap(badge(path).scaled(kHeadPicture, kHeadPicture, Qt::KeepAspectRatio, Qt::SmoothTransformation));
         auto* text = new QLabel(about(path));
         text->setWordWrap(true);
-        text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        text->setMinimumWidth(60); // (a long name wraps instead of pushing the page over its edge)
+        text->setToolTip(QString::fromStdString(path));
+        auto* copy = new QAction("Copy path", text); // (the text has invisible places to break at: not for copying)
+        connect(copy, &QAction::triggered, text, [path] { QApplication::clipboard()->setText(QString::fromStdString(path)); });
+        text->addAction(copy);
+        text->setContextMenuPolicy(Qt::ActionsContextMenu);
         auto* column = new QVBoxLayout;
         column->setSpacing(6);
         column->addWidget(text);
@@ -596,7 +680,7 @@ private:
         if (canPreview(path)) {
             auto* b = new QPushButton("Preview");
             b->setObjectName("assetPreview");
-            b->setToolTip("Shows it on its own in a window: turn it, move it away and see which level is drawn");
+            b->setToolTip("Opens the asset in its own window, with its levels of detail.");
             connect(b, &QPushButton::clicked, this, [this, path] { previewAsset(m_shell, path); }, Qt::QueuedConnection);
             buttons->addWidget(b);
         }
@@ -627,12 +711,12 @@ private:
 
     QString about(const std::string& path) const
     {
-        QString text = "<b>" + leaf(path).toHtmlEscaped() + "</b><br>" + QString::fromStdString(ve::assetKindOf(path).title);
+        QString text = "<b>" + breakable(leaf(path)).toHtmlEscaped() + "</b><br>" + QString::fromStdString(ve::assetKindOf(path).title);
         const std::vector<AssetFile>& files = m_editor.assetFiles();
         const auto file = std::find_if(files.begin(), files.end(), [&](const AssetFile& f) { return f.path == path; });
         if (file != files.end()) text += ", " + locale().formattedDataSize(qint64(file->bytes), 1, QLocale::DataSizeTraditionalFormat);
         const QString dim = "<br><span style='color:" + colors::kDim.name() + "'>";
-        text += dim + QString::fromStdString(path).toHtmlEscaped() + "</span>";
+        text += dim + breakable(QString::fromStdString(path)).toHtmlEscaped() + "</span>";
         if (const std::string cooked = m_editor.cookedState(path); !cooked.empty()) text += dim + QString::fromStdString(cooked).toHtmlEscaped() + "</span>";
         return text;
     }
@@ -655,60 +739,60 @@ private:
         if (type == AssetType::Texture) {
             auto s = std::make_shared<Import<ve::TextureSettings>>(Import<ve::TextureSettings>{ve::TextureSettings::forImage(source)});
             m_details->addSection("Import");
-            value(s, "Holds", {.name = "type", .kind = FieldKind::Enum, .enumNames = {"Color", "Data (linear)", "Normal map"}, .tooltip = "Without a settings file it follows from the file's name (\"_normal\", \"_rough\"...)"}, &ve::TextureSettings::type);
-            value(s, "Mipmaps", {.name = "mipmaps", .kind = FieldKind::Bool, .tooltip = "Smaller copies for far away. Off: UI images, pixel art"}, &ve::TextureSettings::mipmaps);
-            value(s, "Compress", {.name = "compress", .kind = FieldKind::Bool}, &ve::TextureSettings::compress);
-            choice(s, "Largest side", "maxSize", {0, 64, 128, 256, 512, 1024, 2048, 4096, 8192}, "px", &ve::TextureSettings::maxSize);
-            m_details->addValue({.label = "Cut-out mipmaps",
-                                 .field = {.name = "alphaMode", .kind = FieldKind::Enum, .enumNames = {"Automatic", "Plain average", "Keep coverage"}, .tooltip = "Keep coverage: cut-out leaves and fences don't thin out far away"},
+            value(s, "Texture type", {.name = "type", .kind = FieldKind::Enum, .enumNames = {"Color", "Data", "Normal map"}, .tooltip = "What the image contains. By default this follows from the file name, such as _normal or _rough."}, &ve::TextureSettings::type);
+            value(s, "Mipmaps", {.name = "mipmaps", .kind = FieldKind::Bool, .tooltip = "Creates smaller copies for use at a distance. Turn off for interface images and pixel art."}, &ve::TextureSettings::mipmaps);
+            value(s, "Compress", {.name = "compress", .kind = FieldKind::Bool, .tooltip = "Uses much less graphics memory, at a small loss of quality."}, &ve::TextureSettings::compress);
+            choice(s, "Maximum size", "maxSize", {0, 64, 128, 256, 512, 1024, 2048, 4096, 8192}, "px", "Larger images are shrunk to this width or height.", &ve::TextureSettings::maxSize);
+            m_details->addValue({.label = "Cutout edges",
+                                 .field = {.name = "alphaMode", .kind = FieldKind::Enum, .enumNames = {"Automatic", "Average", "Preserve coverage"}, .tooltip = "Preserve coverage keeps leaves and fences from thinning out at a distance."},
                                  .get = [s] { return Json(s->settings.alphaCutoff < 0.0f ? 0 : s->settings.alphaCutoff == 0.0f ? 1 : 2); },
                                  .set = [s](const Json& v) {
                                      s->settings.alphaCutoff = v == 0 ? -1.0f : v == 1 ? 0.0f : 0.5f;
                                      s->changed = true;
                                  }});
-            value(s, "Cutoff", {.name = "alphaCutoff", .kind = FieldKind::Float, .min = -1.0f, .max = 1.0f, .speed = 0.01f}, &ve::TextureSettings::alphaCutoff, [s] { return s->settings.alphaCutoff > 0.0f; });
-            value(s, "Filter", {.name = "filter", .kind = FieldKind::Enum, .enumNames = {"Smooth", "Nearest (pixel art)"}}, &ve::TextureSettings::filter);
-            value(s, "Outside 0..1", {.name = "wrap", .kind = FieldKind::Enum, .enumNames = {"Repeat", "Clamp"}}, &ve::TextureSettings::wrap);
-            buttons(path, s, ve::TextureSettings::settingsFile(source), "The texture changes everywhere it is used", [this, path](const auto& now) { return m_editor.saveTextureSettings(path, now); });
+            value(s, "Cutout threshold", {.name = "alphaCutoff", .kind = FieldKind::Float, .min = -1.0f, .max = 1.0f, .speed = 0.01f, .tooltip = "Parts with less opacity than this are left out."}, &ve::TextureSettings::alphaCutoff, [s] { return s->settings.alphaCutoff > 0.0f; });
+            value(s, "Filter", {.name = "filter", .kind = FieldKind::Enum, .enumNames = {"Smooth", "Pixelated"}, .tooltip = "How the image looks up close. Pixelated keeps hard pixel edges."}, &ve::TextureSettings::filter);
+            value(s, "Tiling", {.name = "wrap", .kind = FieldKind::Enum, .enumNames = {"Repeat", "Clamp"}, .tooltip = "Repeat tiles the image over a surface. Clamp stretches its edge pixels."}, &ve::TextureSettings::wrap);
+            buttons(path, s, ve::TextureSettings::settingsFile(source), "The texture updates everywhere it is used.", [this, path](const auto& now) { return m_editor.saveTextureSettings(path, now); });
         } else if (type == AssetType::Model) {
             using M = ve::ModelSettings;
             auto s = std::make_shared<Import<M>>(Import<M>{M::forModel(source)});
             m_details->addSection("Import");
-            value(s, "Extra LODs", {.name = "autoLods", .kind = FieldKind::Int, .min = 0.0f, .max = 3.0f, .speed = 0.05f, .tooltip = "Simplified levels for far away, for meshes that have a single level"}, &M::autoLods);
+            value(s, "Generated LODs", {.name = "autoLods", .kind = FieldKind::Int, .min = 0.0f, .max = 3.0f, .speed = 0.05f, .tooltip = "Number of simplified versions made for use at a distance. Only for models without their own."}, &M::autoLods);
             auto lods = [s] { return s->settings.autoLods > 0; };
-            value(s, "Triangles kept", {.name = "lodRatio", .kind = FieldKind::Float, .min = 0.05f, .max = 0.9f, .speed = 0.005f, .tooltip = "The share of the level before that each level keeps"}, &M::lodRatio, lods);
-            value(s, "Allowed error", {.name = "lodMaxError", .kind = FieldKind::Float, .min = 0.001f, .max = 0.5f, .speed = 0.001f, .tooltip = "How far a level may stray, as a share of the model's size"}, &M::lodMaxError, lods);
-            value(s, "Faceted", {.name = "lodFaceted", .kind = FieldKind::Bool, .tooltip = "Low-poly models: keep the flat faces"}, &M::lodFaceted, lods);
-            value(s, "Impostor", {.name = "impostor", .kind = FieldKind::Bool, .tooltip = "A flat picture of the model stands in for it very far away"}, &M::impostor);
+            value(s, "Triangles per level", {.name = "lodRatio", .kind = FieldKind::Float, .min = 0.05f, .max = 0.9f, .speed = 0.005f, .tooltip = "Share of triangles each level keeps from the one before. 0.5 halves them."}, &M::lodRatio, lods);
+            value(s, "Allowed error", {.name = "lodMaxError", .kind = FieldKind::Float, .min = 0.001f, .max = 0.5f, .speed = 0.001f, .tooltip = "How far a simplified shape may differ from the original, relative to the model's size."}, &M::lodMaxError, lods);
+            value(s, "Flat shading", {.name = "lodFaceted", .kind = FieldKind::Bool, .tooltip = "Keeps the flat faces of low-poly models."}, &M::lodFaceted, lods);
+            value(s, "Impostor", {.name = "impostor", .kind = FieldKind::Bool, .tooltip = "Replaces the model with a flat picture at a great distance, which is much faster to draw."}, &M::impostor);
             auto flat = [s] { return s->settings.impostor; };
-            value(s, "Views per side", {.name = "impostorFrames", .kind = FieldKind::Int, .min = 4.0f, .max = 24.0f, .speed = 0.05f}, &M::impostorFrames, flat);
-            choice(s, "Pixels per view", "impostorResolution", {64, 128, 256}, "px", &M::impostorResolution, flat);
-            value(s, "Alpha cutoff", {.name = "impostorAlphaCutoff", .kind = FieldKind::Float, .min = 0.05f, .max = 0.95f, .speed = 0.005f}, &M::impostorAlphaCutoff, flat);
-            m_details->addValue({.label = "Background", .field = {.name = "impostorBackground", .kind = FieldKind::Color3, .tooltip = "Near the model's average colour: no dark fringes"},
+            value(s, "View angles", {.name = "impostorFrames", .kind = FieldKind::Int, .min = 4.0f, .max = 24.0f, .speed = 0.05f, .tooltip = "Number of angles the picture is taken from, per side. More turns smoother and uses more memory."}, &M::impostorFrames, flat);
+            choice(s, "Resolution per view", "impostorResolution", {64, 128, 256}, "px", "Size of the picture from each angle. More is sharper and uses more memory.", &M::impostorResolution, flat);
+            value(s, "Cutout threshold", {.name = "impostorAlphaCutoff", .kind = FieldKind::Float, .min = 0.05f, .max = 0.95f, .speed = 0.005f, .tooltip = "Parts of the picture with less opacity than this are left out."}, &M::impostorAlphaCutoff, flat);
+            m_details->addValue({.label = "Background color", .field = {.name = "impostorBackground", .kind = FieldKind::Color3, .tooltip = "Pick a color close to the model's own to avoid fringes around its outline."},
                                  .get = [s] { return Json{s->settings.impostorBackground.x, s->settings.impostorBackground.y, s->settings.impostorBackground.z}; },
                                  .set = [s](const Json& v) {
                                      s->settings.impostorBackground = {v[0].get<float>(), v[1].get<float>(), v[2].get<float>()};
                                      s->changed = true;
                                  },
                                  .enabled = flat});
-            m_details->addSection("Changing levels");
-            static constexpr std::array<const char*, 3> kSwitch{"LOD0 until", "LOD1 until", "LOD2 until"};
+            m_details->addSection("Level of detail");
+            static constexpr std::array<const char*, 3> kSwitch{"LOD 0 down to", "LOD 1 down to", "LOD 2 down to"};
             for (int i = 0; i < 3; ++i)
                 m_details->addValue({.label = kSwitch[size_t(i)],
                                      .field = {.name = "lodSwitches." + std::to_string(i), .kind = FieldKind::Float, .min = 0.0f, .max = 2.0f, .speed = 0.002f,
-                                               .tooltip = "Plants, grass and items along splines: below this size on the screen the next level takes over (the model's radius as a share of half the screen's height). "
-                                                          "Smaller keeps the better level for longer. Preview shows the size"},
+                                               .tooltip = "Size below which the next level is used, as a share of the view height. "
+                                                          "Lower values keep detail longer. Applies to plants, grass and objects along splines."},
                                      .get = [s, i] { return Json(s->settings.lodSwitches[i]); },
                                      .set = [s, i](const Json& v) {
                                          s->settings.lodSwitches[i] = v.get<float>();
                                          s->changed = true;
                                      }});
-            value(s, "Levels before it", {.name = "meshLevels", .kind = FieldKind::Int, .min = 1.0f, .max = 3.0f, .speed = 0.02f, .tooltip = "With an impostor: how many mesh levels are drawn before it takes over"}, &M::meshLevels, flat);
-            buttons(path, s, M::settingsFile(source), "Plants, grass and items along splines change at once; other objects when they load next", [this, path](const auto& now) { return m_editor.saveModelSettings(path, now); }, [this, path](const auto& now) { return m_editor.saveModelSettings(path, now, true); });
+            value(s, "LODs before impostor", {.name = "meshLevels", .kind = FieldKind::Int, .min = 1.0f, .max = 3.0f, .speed = 0.02f, .tooltip = "Number of model levels used before the impostor takes over."}, &M::meshLevels, flat);
+            buttons(path, s, M::settingsFile(source), "Plants and objects along splines update now, other objects the next time they load.", [this, path](const auto& now) { return m_editor.saveModelSettings(path, now); }, [this, path](const auto& now) { return m_editor.saveModelSettings(path, now, true); });
             const std::vector<std::string> slots = m_editor.materialSlots(path);
             if (!slots.empty()) m_details->addSection("Materials");
             for (const std::string& slot : slots)
-                m_details->addValue({.label = QString::fromStdString(slot), .field = {.name = "material." + slot, .kind = FieldKind::Asset, .assetFilter = ".material", .tooltip = "A material file in place of the model's own"},
+                m_details->addValue({.label = QString::fromStdString(slot), .field = {.name = "material." + slot, .kind = FieldKind::Asset, .assetFilter = ".material", .tooltip = "Replaces the model's own material. Empty uses the model's."},
                                      .get = [s, slot] {
                                          const auto it = s->settings.materials.find(slot);
                                          return Json(it == s->settings.materials.end() ? std::string() : it->second);
@@ -722,11 +806,11 @@ private:
             using A = ve::AudioSettings;
             auto s = std::make_shared<Import<A>>(Import<A>{A::forFile(source)});
             m_details->addSection("Import");
-            value(s, "Compress", {.name = "compress", .kind = FieldKind::Bool, .tooltip = "To Ogg Vorbis"}, &A::compress);
-            value(s, "Quality", {.name = "quality", .kind = FieldKind::Float, .min = -0.1f, .max = 1.0f, .speed = 0.005f}, &A::quality, [s] { return s->settings.compress; });
-            value(s, "Mono", {.name = "mono", .kind = FieldKind::Bool, .tooltip = "Sounds with a place in the world don't need stereo"}, &A::mono);
-            choice(s, "Sample rate", "sampleRate", {0, 22050, 32000, 44100, 48000}, "Hz", &A::sampleRate);
-            buttons(path, s, A::settingsFile(source), "Used by its next cook", [this, path](const auto& now) { return m_editor.saveAudioSettings(path, now); });
+            value(s, "Compress", {.name = "compress", .kind = FieldKind::Bool, .tooltip = "Stores the sound as Ogg Vorbis, which takes much less space."}, &A::compress);
+            value(s, "Quality", {.name = "quality", .kind = FieldKind::Float, .min = -0.1f, .max = 1.0f, .speed = 0.005f, .tooltip = "Higher sounds better and takes more space."}, &A::quality, [s] { return s->settings.compress; });
+            value(s, "Mono", {.name = "mono", .kind = FieldKind::Bool, .tooltip = "Mixes the sound to one channel. Recommended for sounds placed in the world."}, &A::mono);
+            choice(s, "Sample rate", "sampleRate", {0, 22050, 32000, 44100, 48000}, "Hz", "Lower takes less space and loses high tones.", &A::sampleRate);
+            buttons(path, s, A::settingsFile(source), "Applies the next time the sound is processed.", [this, path](const auto& now) { return m_editor.saveAudioSettings(path, now); });
         }
     }
 
@@ -746,11 +830,11 @@ private:
     }
     /// A row for a number that is one of a few (0: the file's own).
     template <class Settings>
-    void choice(std::shared_ptr<Import<Settings>> s, const char* label, const char* name, std::vector<uint32_t> choices, const std::string& unit, uint32_t Settings::*member, std::function<bool()> enabled = {})
+    void choice(std::shared_ptr<Import<Settings>> s, const char* label, const char* name, std::vector<uint32_t> choices, const std::string& unit, const std::string& tip, uint32_t Settings::*member, std::function<bool()> enabled = {})
     {
         std::vector<std::string> names;
-        for (const uint32_t c : choices) names.push_back(c == 0 ? "As it is" : std::to_string(c) + " " + unit);
-        m_details->addValue({.label = label, .field = {.name = name, .kind = FieldKind::Enum, .enumNames = names},
+        for (const uint32_t c : choices) names.push_back(c == 0 ? "Original" : std::to_string(c) + " " + unit);
+        m_details->addValue({.label = label, .field = {.name = name, .kind = FieldKind::Enum, .enumNames = names, .tooltip = tip},
                              .get = [s, member, choices] { return Json(int(std::lower_bound(choices.begin(), choices.end() - 1, s->settings.*member) - choices.begin())); },
                              .set = [s, member, choices](const Json& v) {
                                  s->settings.*member = choices[v.get<size_t>()];
@@ -760,17 +844,21 @@ private:
     }
 
     template <class Settings, class Save>
-    void buttons(const std::string& path, std::shared_ptr<Import<Settings>> s, const std::filesystem::path& file, const QString& effect, Save save, std::type_identity_t<std::function<bool(const Settings&)>> cook = {})
+    void buttons(const std::string& path, std::shared_ptr<Import<Settings>> s, const std::filesystem::path& file, const QString& effect, Save save, std::type_identity_t<std::function<bool(const Settings&)>> process = {})
     {
         auto* holder = new QWidget;
-        auto* row = new QHBoxLayout(holder);
-        row->setContentsMargins(0, 6, 0, 0);
+        auto* grid = new QGridLayout(holder); // (two side by side: four would be wider than the panel)
+        grid->setContentsMargins(0, 6, 0, 0);
+        grid->setSpacing(4);
         std::vector<QPushButton*> needChange;
-        auto add = [&](const char* text, const QString& tip, std::function<void()> run, bool change) {
+        int place = 0;
+        auto add = [&](const char* id, const char* text, const QString& tip, std::function<void()> run, bool change) {
             auto* b = new QPushButton(text);
-            b->setObjectName(QString("import.") + text);
+            b->setObjectName(QString("import.") + id);
             b->setToolTip(tip);
-            row->addWidget(b);
+            b->setMinimumWidth(30);
+            grid->addWidget(b, place / 2, place % 2);
+            ++place;
             connect(b, &QPushButton::clicked, this, [this, path, run = std::move(run)] {
                 run();
                 m_pictures.erase(path); // (its picture is made again)
@@ -782,12 +870,11 @@ private:
             return b;
         };
         const QString name = QString::fromStdWString(file.filename().wstring());
-        add("Save", "Writes " + name + ". " + effect, [s, save] { save(s->settings); }, true);
-        if (cook) add("Save and cook", "Also makes the levels now, which can take a while", [s, cook] { cook(s->settings); }, true);
-        add("Revert", "Back to what is saved", [] {}, true);
+        add("Save", "Save", "Saves the import settings. " + effect, [s, save] { save(s->settings); }, true);
+        if (process) add("Save and cook", "Save and process", "Saves and processes the model now. This can take a while.", [s, process] { process(s->settings); }, true);
+        add("Revert", "Revert", "Discards changes since the last save.", [] {}, true);
         std::error_code ec;
-        add("Defaults", "Deletes " + name, [this, path] { m_editor.resetAssetSettings(path); }, false)->setEnabled(std::filesystem::exists(file, ec));
-        row->addStretch(1);
+        add("Defaults", "Defaults", "Removes the import settings file (" + name + ") and uses the defaults.", [this, path] { m_editor.resetAssetSettings(path); }, false)->setEnabled(std::filesystem::exists(file, ec));
         for (QPushButton* b : needChange) b->setEnabled(false);
         m_details->onDone = [s, needChange] {
             for (QPushButton* b : needChange) b->setEnabled(s->changed);
@@ -824,7 +911,7 @@ void addCommands(Shell& shell)
 {
     ve::Editor& ed = shell.editor();
     shell.addCommand({.menu = "Assets", .text = "New", .fill = [&shell](QMenu& menu) { fillNew(shell, menu, {}); }});
-    shell.addCommand({.id = "asset.refresh", .menu = "Assets", .text = "Look for new files", .tip = "It also does so by itself every few seconds", .separator = true, .run = [&ed] { ed.refreshAssetBrowser(); }});
+    shell.addCommand({.id = "asset.refresh", .menu = "Assets", .text = "Refresh", .tip = "Looks for new and changed files now. This also happens every few seconds.", .separator = true, .run = [&ed] { ed.refreshAssetBrowser(); }});
 }
 
 } // namespace
@@ -832,7 +919,7 @@ void addCommands(Shell& shell)
 void goToAsset(Shell& shell, const std::string& path, const QWidget* from)
 {
     ve::Editor& editor = shell.editor();
-    if (!shell.engine().assets().exists(path)) return editor.showStatus("There is no file " + path);
+    if (!shell.engine().assets().exists(path)) return editor.showStatus(ve::failureText("open " + path, "the file doesn't exist"));
     shell.showPanel("assets");
     editor.browseTo(path);
     const QWidget* asset = shell.panel("asset");

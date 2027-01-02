@@ -428,17 +428,18 @@ void registerPlacementTypes(TypeRegistry& r)
 {
     registerPlacementMarkers();
     r.add<SnapPoint>("SnapPoint", [](TypeBuilder<SnapPoint>& t) {
-        t.category("Gameplay");
-        t.field("offset", &SnapPoint::offset).tooltip("local position of the connection point");
-        t.field("type", &SnapPoint::type).choices(snapTypes, true).tooltip("what this point is");
-        t.field("accepts", &SnapPoint::accepts).list(",").choices(snapTypesOrAny, true).tooltip("types it connects to (* = any)");
-        t.field("alignRotation", &SnapPoint::alignRotation).tooltip("also turn the piece so its facing lines up with the target's (doors, windows)");
-        t.field("facing", &SnapPoint::facing).tooltip("local direction lined up with the target point's facing");
+        t.category("Gameplay").about("A point where building pieces join. A piece being placed snaps its points to those of other pieces.");
+        t.field("type", &SnapPoint::type).choices(snapTypes, true).tooltip("What kind of point this is. Other points accept it by this name.");
+        t.field("accepts", &SnapPoint::accepts).list(",").choices(snapTypesOrAny, true)
+            .tooltip("The kinds of points it joins to. * is any. It is enough if one of the two accepts the other.");
+        t.field("offset", &SnapPoint::offset).unit("m").tooltip("Where the point is, in meters along the object's axes.");
+        t.field("alignRotation", &SnapPoint::alignRotation).label("Turn to match").tooltip("Also turns the piece to line up with the other point, for doors and windows.");
+        t.field("facing", &SnapPoint::facing).tooltip("The direction that is lined up with the other point, along the object's axes. Only the horizontal part counts.");
     });
     r.add<PlacementBox>("PlacementBox", [](TypeBuilder<PlacementBox>& t) {
-        t.category("Gameplay");
-        t.field("center", &PlacementBox::center);
-        t.field("halfExtents", &PlacementBox::halfExtents).tooltip("part of the solid volume checked when placing the piece");
+        t.category("Gameplay").about("A part of a building piece that needs free space. Add several for an L-shaped piece or a sloped roof.");
+        t.field("center", &PlacementBox::center).unit("m").tooltip("The middle of the box, in meters along the object's axes.");
+        t.field("halfExtents", &PlacementBox::halfExtents).label("Half size").unit("m").tooltip("The distance from the center of the box to each side, in meters.");
     });
 }
 

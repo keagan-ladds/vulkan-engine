@@ -46,10 +46,10 @@ std::optional<fs::path> makeProject(QWidget* parent, const QString& startFolder)
     auto* create = new QPushButton("Create");
     create->setDefault(true);
     form->addRow("Name", name);
-    form->addRow("Put its folder in", row);
+    form->addRow("Location", row);
     form->addRow(QString(), create);
     QObject::connect(browse, &QPushButton::clicked, &dialog, [&] {
-        if (const QString chosen = QFileDialog::getExistingDirectory(&dialog, "Put the project in", folder->text()); !chosen.isEmpty()) folder->setText(chosen);
+        if (const QString chosen = QFileDialog::getExistingDirectory(&dialog, "Choose a location", folder->text()); !chosen.isEmpty()) folder->setText(chosen);
     });
     std::optional<fs::path> made;
     QObject::connect(create, &QPushButton::clicked, &dialog, [&] {
@@ -93,11 +93,11 @@ std::optional<fs::path> chooseProject(const QString& message)
         auto* item = new QListWidgetItem(icon("cube", colors::kDim), (project ? QString::fromStdString(project->name) : text(p.filename())) + "\n" + text(p), list);
         item->setData(Qt::UserRole, text(p));
     }
-    layout->addWidget(new QLabel(recent.empty() ? "No recent projects yet: make a new one, or open a folder." : "Recent projects"));
+    layout->addWidget(new QLabel(recent.empty() ? "No recent projects. Create a new one, or open a project's folder." : "Recent projects"));
     layout->addWidget(list, 1);
     auto* buttons = new QHBoxLayout;
-    auto* forget = new QPushButton("Forget");
-    forget->setToolTip("Takes it off this list. Its files stay.");
+    auto* forget = new QPushButton("Remove from list");
+    forget->setToolTip("Removes the project from this list. Its files are kept.");
     auto* create = new QPushButton("New project...");
     auto* browse = new QPushButton("Open folder...");
     auto* open = new QPushButton("Open");

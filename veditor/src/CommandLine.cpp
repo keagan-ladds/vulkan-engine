@@ -41,7 +41,7 @@ std::optional<int> runCommand(int argc, char** argv)
         std::string error;
         const std::filesystem::path folder = argv[2];
         const auto project = ve::GameProject::create(folder, argc > 3 ? argv[3] : folder.filename().string(), &error);
-        if (!project) std::cerr << "Can't make the project: " << error << '\n';
+        if (!project) std::cerr << "Couldn't create the project: " << error << '\n';
         else std::cout << project->folder.string() << '\n';
         return project ? EXIT_SUCCESS : EXIT_FAILURE;
     }
@@ -49,7 +49,7 @@ std::optional<int> runCommand(int argc, char** argv)
         std::string error;
         const auto project = ve::GameProject::open(argv[2], &error);
         if (!project) {
-            std::cerr << "Can't open the project: " << error << '\n';
+            std::cerr << "Couldn't open the project: " << error << '\n';
             return EXIT_FAILURE;
         }
         Package package;

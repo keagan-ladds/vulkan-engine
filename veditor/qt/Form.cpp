@@ -31,6 +31,15 @@ QString readable(const std::string& name)
     return out;
 }
 
+QString labelOf(const ve::FieldInfo& field) { return field.label.empty() ? readable(field.name) : QString::fromStdString(field.label); }
+QString unitOf(const ve::FieldInfo& field)
+{
+    return field.kind == ve::FieldKind::Vec3 ? QString::fromStdString(field.unit) : QString();
+}
+QString titleOf(const ve::TypeInfo& type) { return type.title.empty() ? readable(type.name) : QString::fromStdString(type.title); }
+
+static constexpr int kIndent = 14; // of what is in a group
+
 // -----------------------------------------------------------------------------
 // Section
 // -----------------------------------------------------------------------------
@@ -65,22 +74,62 @@ Section::Section(const QString& title, std::set<QString>& closed) : m_closed(clo
     connect(m_arrow, &QToolButton::clicked, this, [this] { setOpen(m_body->isHidden()); });
 }
 
-void Section::addRow(const QString& name, QWidget* widget, const QString& tip)
+void Section::addRow(const QString& name, QWidget* widget, const QString& tip, const QString& unit)
 {
-    auto* label = new QLabel(name);
+    auto* label = new QLabel(unit.isEmpty() ? name : name.toHtmlEscaped() + " <span style='color:" + colors::kDim.name() + "'>(" + unit.toHtmlEscaped() + ")</span>");
     label->setMinimumWidth(40);
     label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     label->setToolTip(tip.isEmpty() ? name : tip);
     widget->setToolTip(tip);
     const int row = m_grid->rowCount();
     const bool tall = widget->property("tall").toBool();
-    if (tall) label->setContentsMargins(0, 5, 0, 0);
+    if (!tall) widget->setMinimumHeight(24); // (checkboxes too: even rows)
+    // (Every row shares the width the same way, whatever it holds.)
+    widget->setSizePolicy(QSizePolicy::Ignored, widget->sizePolicy().verticalPolicy());
+    label->setContentsMargins(m_groups.empty() ? 0 : kIndent, tall ? 5 : 0, 0, 0);
     m_grid->addWidget(label, row, 0, tall ? Qt::AlignTop : Qt::Alignment());
     m_grid->addWidget(widget, row, 1);
     widget->setProperty("label", QVariant::fromValue<QObject*>(label));
+    addToGroup(label);
+    addToGroup(widget);
 }
 
-void Section::addWide(QWidget* widget) { m_grid->addWidget(widget, m_grid->rowCount(), 0, 1, 2); }
+void Section::addWide(QWidget* widget)
+{
+    m_grid->addWidget(widget, m_grid->rowCount(), 0, 1, 2);
+    addToGroup(widget);
+}
+
+void Section::addGroup(const QString& title, bool closed)
+{
+    auto* button = new QToolButton;
+    button->setObjectName("fieldGroup");
+    button->setText(title);
+    button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    m_grid->addWidget(button, m_grid->rowCount(), 0, 1, 2);
+    // (A group that starts closed is remembered when it's open: "+".)
+    const size_t at = m_groups.size();
+    m_groups.push_back({(closed ? "+" : "") + m_title + "/" + title, button, {}});
+    connect(button, &QToolButton::clicked, this, [this, at] { setGroupOpen(at, m_groups[at].title->arrowType() == Qt::RightArrow); });
+    setGroupOpen(at, m_closed.contains(m_groups[at].key) == closed);
+}
+
+void Section::setGroupOpen(size_t group, bool open)
+{
+    Group& g = m_groups[group];
+    g.title->setArrowType(open ? Qt::DownArrow : Qt::RightArrow);
+    for (QWidget* row : g.rows) row->setVisible(open);
+    if (open == g.key.startsWith('+')) m_closed.insert(g.key);
+    else m_closed.erase(g.key);
+}
+
+void Section::addToGroup(QWidget* widget)
+{
+    if (m_groups.empty()) return;
+    m_groups.back().rows.push_back(widget);
+    if (m_groups.back().title->arrowType() == Qt::RightArrow) widget->hide();
+}
 
 void Section::setOpen(bool open)
 {
@@ -141,11 +190,10 @@ void Form::addWidget(QWidget* widget)
     else m_layout->insertWidget(m_layout->count() - 1, widget);
 }
 
-void Form::addHeading(const QString& text)
+void Form::addHeading(const QString& text, bool closed)
 {
-    auto* label = new QLabel(text);
-    label->setObjectName("fieldGroup");
-    addWidget(label);
+    if (!m_section) addSection({});
+    m_section->addGroup(text, closed);
 }
 
 QLabel* Form::addText(std::function<QString()> text, bool problem)
@@ -242,9 +290,10 @@ void Form::addValue(FormValue value)
     QToolButton* reset = nullptr;
     if (value.standard) {
         reset = new QToolButton;
+        reset->setObjectName("resetField");
         reset->setIcon(icon("reset", colors::kDim));
         reset->setIconSize({13, 13});
-        reset->setToolTip("Back to the usual value");
+        reset->setToolTip("Resets this to its default.");
         QSizePolicy keep = reset->sizePolicy();
         keep.setRetainSizeWhenHidden(true); // (the rows stay lined up)
         reset->setSizePolicy(keep);
@@ -255,15 +304,23 @@ void Form::addValue(FormValue value)
         });
         row->addWidget(reset);
     }
-    m_section->addRow(value.label, holder, QString::fromStdString(value.field.tooltip));
+    m_section->addRow(value.label, holder, QString::fromStdString(value.field.tooltip), unitOf(value.field));
+    widget->setProperty("label", holder->property("label"));
     m_rows.push_back({std::move(value), widget, note, reset});
+}
+
+void enableRow(FieldWidget& widget, bool on)
+{
+    widget.setEnabled(on);
+    if (auto* label = qobject_cast<QLabel*>(widget.property("label").value<QObject*>())) label->setEnabled(on);
 }
 
 void Form::refresh()
 {
     for (const Text& t : m_texts) {
         const QString now = t.text();
-        if (now != t.label->text()) t.label->setText(now);
+        if (now == t.label->text()) continue; // (it may be in a closed group: leave it hidden)
+        t.label->setText(now);
         t.label->setVisible(!now.isEmpty());
     }
     for (const Button& b : m_buttons) {
@@ -273,7 +330,7 @@ void Form::refresh()
     for (const Row& r : m_rows) {
         const Json now = r.value.get();
         r.widget->show(now, false);
-        if (r.value.enabled) r.widget->setEnabled(r.value.enabled());
+        if (r.value.enabled) enableRow(*r.widget, r.value.enabled());
         if (r.note) r.note->setText(r.value.note());
         if (r.reset) r.reset->setVisible(now != *r.value.standard);
     }

@@ -49,7 +49,7 @@ QColor colorOfLayer(const std::string& type)
     return QColor::fromHsvF(float(std::fmod(0.08 + 0.381966 * double(at - kinds.begin()), 1.0)), 0.5f, 0.75f);
 }
 
-/// "+ Add layer": every kind there is, and the layers of the examples.
+/// "Add layer": every kind there is, and the layers of the examples.
 void fillLayers(EffectSession& s, QMenu& menu)
 {
     std::map<std::string, QMenu*> groups;
@@ -60,7 +60,8 @@ void fillLayers(EffectSession& s, QMenu& menu)
             if (!group) group = menu.addMenu(QString::fromStdString(t->category));
             to = group;
         }
-        to->addAction(QString::fromStdString(t->name), [&s, name = t->name] { s.document.addLayer({{"type", name}, {"length", 1.0f}}); });
+        to->addAction(titleOf(*t), [&s, name = t->name] { s.document.addLayer({{"type", name}, {"length", 1.0f}}); })->setToolTip(QString::fromStdString(t->about));
+        to->setToolTipsVisible(true);
     }
     menu.addSeparator();
     for (const EffectExample& e : effectExamples()) {
@@ -162,7 +163,7 @@ protected:
         if (m_drag.part == Part::None) {
             const Hit hit = under(p);
             setCursor(hit.part == Part::Edge || hit.part == Part::End ? Qt::SizeHorCursor : hit.part == Part::Bar ? Qt::OpenHandCursor : Qt::ArrowCursor);
-            setToolTip(hit.part == Part::Eye ? "Shown or not, here and in the game" : hit.part == Part::Solo ? "Shows only this one, here" : hit.part == Part::End ? "Where the effect ends or repeats" : "");
+            setToolTip(hit.part == Part::Eye ? "Turns the layer on or off, also in the game." : hit.part == Part::Solo ? "Plays only this layer, in this editor." : hit.part == Part::End ? "End of the effect. Drag to change its duration." : hit.part == Part::Bar ? "Solid: emitting. Faded: particles still alive." : "");
             return;
         }
         // (Hundredths of a second; with Shift, tenths.)
@@ -257,7 +258,9 @@ protected:
                 p.drawEllipse(QPointF(14, y + kRow * 0.5), 1.8, 1.8);
             }
             p.setPen(m_s.solo == i ? colors::kWarning : QColor(0x66, 0x66, 0x66));
-            p.drawText(QRectF(26, y, 18, kRow), Qt::AlignCenter, "S");
+            p.setBrush(m_s.solo == i ? QColor(0x4a, 0x40, 0x20) : Qt::NoBrush);
+            p.drawRoundedRect(QRectF(27, y + kRow * 0.5 - 8, 16, 16), 3, 3); // (a button)
+            p.drawText(QRectF(27, y, 16, kRow), Qt::AlignCenter, "S");
             const QColor color = known ? colorOfLayer(m_doc.layerType(i)) : QColor(0x66, 0x66, 0x66);
             p.fillRect(QRectF(50, y + 8, 3, kRow - 16), color);
             p.setPen(!known ? colors::kError : on ? colors::kText : colors::kDim);
@@ -297,7 +300,7 @@ protected:
         p.drawPolygon(QPolygonF() << QPointF(end - 5, 0) << QPointF(end + 5, 0) << QPointF(end, 7));
         if (!m_s.effect()) return;
         const bool loops = m_s.effect()->file().loop;
-        const double now = x(std::min(loops ? m_s.effect()->time() : m_s.time(), span()));
+        const double now = x(std::min({loops ? m_s.effect()->time() : m_s.time(), m_s.length(), span()})); // (held at the end while the last particles fade)
         p.setPen(QPen(colors::kWarning, 1.4));
         p.drawLine(QPointF(now, 0), QPointF(now, height()));
         p.setBrush(colors::kWarning);
@@ -335,14 +338,14 @@ public:
             bar->addWidget(b);
             return b;
         };
-        m_play = button("effectPlay", "play", {}, "Plays or holds it  (Space)");
-        connect(button("effectRestart", "reset", {}, "From the beginning"), &QToolButton::clicked, this, [this] { m_s.restart(); });
-        m_repeat = button("effectRepeat", {}, "Repeat", "Here it begins again when it is over. Whether it does in the game is the effect's own Loop", true);
+        m_play = button("effectPlay", "play", {}, "Plays or pauses the effect (Space).");
+        connect(button("effectRestart", "reset", {}, "Restarts the effect."), &QToolButton::clicked, this, [this] { m_s.restart(); });
+        m_repeat = button("effectRepeat", {}, "Repeat", "Repeats the preview. Use the effect's Loop setting to repeat it in the game.", true);
         m_speed = new QComboBox;
         m_speed->setObjectName("effectSpeed");
         for (const float v : {0.1f, 0.25f, 0.5f, 1.0f, 2.0f}) m_speed->addItem(QString::number(double(v)) + QChar(0x00d7), v);
         m_speed->setCurrentIndex(3);
-        m_speed->setToolTip("How fast it plays here");
+        m_speed->setToolTip("Preview speed.");
         bar->addWidget(m_speed);
         m_time = new QLabel;
         m_time->setObjectName("effectTime");
@@ -351,10 +354,10 @@ public:
         bar->addStretch(1);
         m_cost = new QLabel;
         m_cost->setObjectName("effectCost");
-        m_cost->setToolTip("What lives now, and what it takes of the graphics card's time");
+        m_cost->setToolTip("Live particles, and GPU time per frame.");
         bar->addWidget(m_cost);
         bar->addSpacing(8);
-        m_add = new QPushButton("+ Add layer");
+        m_add = new QPushButton("Add layer");
         m_add->setObjectName("effectAddLayer");
         auto* menu = new QMenu(m_add);
         menu->setObjectName("effectLayerMenu");
@@ -385,7 +388,7 @@ private:
         m_repeat->setChecked(m_s.repeat);
         m_add->setEnabled(open);
         m_play->setEnabled(open);
-        m_time->setText(!open ? QString("No effect open") : !m_s.effect() ? QString("It can't play") : QString("%1 / %2 s").arg(double(m_s.effect()->file().loop ? m_s.effect()->time() : m_s.time()), 0, 'f', 2).arg(double(m_s.length()), 0, 'f', 2));
+        m_time->setText(!open ? QString("No effect open") : !m_s.effect() ? QString("Can't play") : QString("%1 / %2 s").arg(double(std::min(m_s.effect()->file().loop ? m_s.effect()->time() : m_s.time(), m_s.length())), 0, 'f', 2).arg(double(m_s.length()), 0, 'f', 2));
         m_cost->setText(m_s.effect() ? m_s.cost : QString());
         m_tracks->refresh();
     }
@@ -419,10 +422,10 @@ public:
         m_path->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         m_save = new QPushButton("Save");
         m_save->setObjectName("effectSave");
-        m_save->setToolTip("Writes the file  (Ctrl+S)");
+        m_save->setToolTip("Saves the effect (Ctrl+S).");
         m_revert = new QPushButton("Revert");
         m_revert->setObjectName("effectRevert");
-        m_revert->setToolTip("Drops the changes since it was saved");
+        m_revert->setToolTip("Discards changes since the last save.");
         bar->addWidget(m_path, 1);
         bar->addWidget(m_save);
         bar->addWidget(m_revert);
@@ -470,16 +473,16 @@ private:
     void addField(Place place, const FieldInfo& f)
     {
         if (f.hidden) return;
-        if (!f.header.empty()) m_form->addHeading(QString::fromStdString(f.header));
-        m_form->addValue({.label = readable(f.name), .field = f, .get = [this, place, &f] { return m_doc.value(place, f); },
+        if (!f.header.empty()) m_form->addHeading(QString::fromStdString(f.header), f.headerClosed);
+        m_form->addValue({.label = labelOf(f), .field = f, .get = [this, place, &f] { return m_doc.value(place, f); },
                           .set = [this, place, &f](const Json& v) { m_doc.setValue(place, f, v); },
-                          .enabled = [&f] { return !f.readOnly; },
+                          .enabled = [this, place, &f] { return !f.readOnly && m_doc.usable(place, f); },
                           .standard = m_doc.standard(place, f)});
     }
 
-    void addLayerValue(int layer, const char* what, const char* label, ve::FieldKind kind, const char* tip, const Json& otherwise)
+    void addLayerValue(int layer, const char* what, const char* label, ve::FieldKind kind, const char* tip, const Json& otherwise, const char* unit = "", const char* zero = "")
     {
-        FieldInfo f{.name = what, .kind = kind, .min = 0.0f, .max = kind == ve::FieldKind::Float ? 600.0f : 0.0f, .speed = 0.01f, .tooltip = tip};
+        FieldInfo f{.name = what, .kind = kind, .min = 0.0f, .max = kind == ve::FieldKind::Float ? 600.0f : 0.0f, .speed = 0.01f, .unit = unit, .zero = zero, .tooltip = tip};
         m_form->addValue({.label = label, .field = f,
                           .get = [this, layer, what, otherwise] { return what == std::string("name") ? Json(m_doc.layerName(layer)) : m_doc.layer(layer).value(what, otherwise); },
                           .set = [this, layer, what](const Json& v) { m_doc.setLayer(layer, what, v); }});
@@ -493,20 +496,20 @@ private:
         m_shown = ~0u;
         m_form->clear(same);
         if (m_doc.path().empty()) {
-            m_form->addHint("No effect open.\n\nAn effect is sparks, smoke, light, marks and sound that play together. Open one with File > Open effect, or make one with File > New effect.");
+            m_form->addHint("No effect open.\n\nAn effect combines particles, smoke, light, decals and sound. Open one with File > Open effect, or create one with File > New effect.");
             return;
         }
         const ve::TypeInfo* effect = m_doc.type({});
         if (m_doc.layers() == 0) {
-            m_form->addSection("Start from");
+            m_form->addSection("Templates");
             std::vector<FormButton> examples;
             for (const EffectExample& e : effectExamples())
-                examples.push_back({QString::fromStdString(e.name), "Makes this effect a copy of it, to change", [this, &e] { m_doc.replace(e.content); }});
+                examples.push_back({QString::fromStdString(e.name), "Fills this effect with a copy of the template.", [this, &e] { m_doc.replace(e.content); }});
             m_form->addButtons(std::move(examples), 2);
-            m_form->addHint("Or add layers one by one with + Add layer over the timeline.");
+            m_form->addHint("Or build your own with Add layer, above the timeline.");
         }
         if (const int l = m_doc.selected(); l >= 0) fillLayer(l);
-        m_form->addSection("The effect");
+        m_form->addSection("Effect");
         if (effect)
             for (const FieldInfo& f : effect->fields) addField({}, f);
         fillControls();
@@ -515,13 +518,13 @@ private:
     void fillLayer(int l)
     {
         const ve::TypeInfo* type = m_doc.type({l});
-        m_form->addSection("Layer");
-        addLayerValue(l, "name", "Name", ve::FieldKind::String, "", "");
-        m_form->addHint("Kind: " + QString::fromStdString(m_doc.layerType(l)));
-        addLayerValue(l, "start", "Start", ve::FieldKind::Float, "Seconds into the effect when it begins.", 0.0f);
-        addLayerValue(l, "length", "Length", ve::FieldKind::Float, "Seconds it lasts; 0 = a single moment.", 0.0f);
+        m_form->addSection(type ? titleOf(*type) + " layer" : QString("Layer"));
+        addLayerValue(l, "name", "Name", ve::FieldKind::String, "Name shown in the timeline.", "");
+        m_form->addHint(type ? QString::fromStdString(type->about) : "Type: " + readable(m_doc.layerType(l)));
+        addLayerValue(l, "start", "Start", ve::FieldKind::Float, "Time at which the layer starts.", 0.0f, "s");
+        addLayerValue(l, "length", "Length", ve::FieldKind::Float, "How long the layer lasts. Once triggers it a single time.", 0.0f, "s", "Once");
         if (!type) {
-            m_form->addHint("This program doesn't have this kind of layer. What is in the file stays as it is. If it comes from the project's code, build that.");
+            m_form->addHint("Unknown layer type. Its data is kept. If it comes from the project's code, build the project first.");
             return;
         }
         // (Each heading of the type's fields a section of its own: there are many.)
@@ -529,11 +532,11 @@ private:
         for (const FieldInfo& f : type->fields) {
             if (f.hidden) continue;
             FieldInfo plain = f;
-            if (!f.header.empty() || !any) m_form->addSection(f.header.empty() ? "Values" : QString::fromStdString(f.header));
+            if (!f.header.empty() || !any) m_form->addSection(f.header.empty() ? "Settings" : QString::fromStdString(f.header), f.headerClosed);
             any = true;
-            m_form->addValue({.label = readable(f.name), .field = f, .get = [this, l, &f] { return m_doc.value({l}, f); },
+            m_form->addValue({.label = labelOf(f), .field = f, .get = [this, l, &f] { return m_doc.value({l}, f); },
                               .set = [this, l, &f](const Json& v) { m_doc.setValue({l}, f, v); },
-                              .enabled = [&f] { return !f.readOnly; },
+                              .enabled = [this, l, &f] { return !f.readOnly && m_doc.usable({l}, f); },
                               .standard = m_doc.standard({l}, f)});
         }
         if (!m_doc.takesModules(l)) return;
@@ -542,30 +545,31 @@ private:
             const std::string name = modules[size_t(m)].value("type", std::string());
             const ve::TypeInfo* t = m_doc.type({l, m});
             const bool on = modules[size_t(m)].value("enabled", true);
-            Section* section = m_form->addSection(QString::fromStdString(name));
+            Section* section = m_form->addSection(t ? titleOf(*t) : readable(name));
+            if (t) section->setToolTip(QString::fromStdString(t->about));
             auto* box = new QCheckBox;
             box->setObjectName("moduleOn." + QString::fromStdString(name));
             box->setChecked(on);
-            box->setToolTip("Switches it off for now");
+            box->setToolTip("Turns this module on or off.");
             connect(box, &QCheckBox::clicked, this, [this, l, m](bool checked) { m_doc.setModuleEnabled(l, m, checked); }, Qt::QueuedConnection);
             auto* remove = new QToolButton;
             remove->setObjectName("moduleRemove." + QString::fromStdString(name));
             remove->setText(QString(QChar(0x00d7)));
-            remove->setToolTip("Takes it out");
+            remove->setToolTip("Removes this module.");
             connect(remove, &QToolButton::clicked, this, [this, l, m] { m_doc.removeModule(l, m); }, Qt::QueuedConnection);
             section->bar()->addWidget(box);
             section->bar()->addWidget(remove);
-            if (!t) m_form->addHint("This program doesn't have this kind of module.");
+            if (!t) m_form->addHint("Unknown module type. Its data is kept.");
             else
                 for (const FieldInfo& f : t->fields) addField({l, m}, f);
         }
-        m_form->addSection("More");
-        auto* add = new QPushButton("+ Add module");
+        m_form->addSection("Modules");
+        auto* add = new QPushButton("Add module");
         add->setObjectName("effectAddModule");
-        add->setToolTip("Wind, turbulence, collision... what acts on the particles");
+        add->setToolTip("Adds wind, turbulence, collision or another behavior to the particles.");
         auto* menu = new QMenu(add);
         for (const ve::TypeInfo* t : ve::TypeRegistry::get().kindsOf<vfx::EffectModule>())
-            menu->addAction(QString::fromStdString(t->name), this, [this, l, name = t->name] { m_doc.addModule(l, name); }, Qt::QueuedConnection);
+            menu->addAction(titleOf(*t), this, [this, l, name = t->name] { m_doc.addModule(l, name); }, Qt::QueuedConnection)->setToolTip(QString::fromStdString(t->about));
         add->setMenu(menu);
         m_form->addWidget(add);
     }
@@ -573,25 +577,25 @@ private:
     void fillControls()
     {
         m_form->addSection("Controls", true);
-        m_form->addHint("What whoever places the effect can change without opening it: how much, how strong. A control multiplies the values it lists.");
+        m_form->addHint("Controls let you adjust an effect where it is placed, without editing the file. Each one multiplies the values it lists.");
         for (int i = 0; i < int(m_doc.controls().size()); ++i) {
             const auto read = [this, i](const char* what, const Json& otherwise) {
                 const Json& all = m_doc.controls();
                 return size_t(i) < all.size() ? all[size_t(i)].value(what, otherwise) : otherwise;
             };
-            m_form->addValue({.label = "Name", .field = {.name = "control." + std::to_string(i) + ".name", .kind = ve::FieldKind::String, .tooltip = "What it is called where the effect is placed"},
+            m_form->addValue({.label = "Name", .field = {.name = "control." + std::to_string(i) + ".name", .kind = ve::FieldKind::String, .tooltip = "Name shown where the effect is placed."},
                               .get = [read] { return read("name", ""); }, .set = [this, i](const Json& v) { m_doc.setControl(i, "name", v); },
-                              .buttons = {{QString(QChar(0x00d7)), "Takes the control out", [this, i] { m_doc.removeControl(i); }}}});
-            FieldInfo value{.name = "control." + std::to_string(i) + ".value", .kind = ve::FieldKind::Float, .min = 0.0f, .max = 10.0f, .speed = 0.01f, .tooltip = "What it is unless it is set where the effect is placed"};
-            m_form->addValue({.label = "    usual value", .field = value, .get = [read] { return read("value", 1.0f); }, .set = [this, i](const Json& v) { m_doc.setControl(i, "value", v); }});
-            FieldInfo fields{.name = "control." + std::to_string(i) + ".fields", .kind = ve::FieldKind::String, .tooltip = "The values it multiplies"};
+                              .buttons = {{QString(QChar(0x00d7)), "Removes this control.", [this, i] { m_doc.removeControl(i); }}}});
+            FieldInfo value{.name = "control." + std::to_string(i) + ".value", .kind = ve::FieldKind::Float, .min = 0.0f, .max = 10.0f, .speed = 0.01f, .tooltip = "Value used unless it is changed where the effect is placed."};
+            m_form->addValue({.label = "    Default value", .field = value, .get = [read] { return read("value", 1.0f); }, .set = [this, i](const Json& v) { m_doc.setControl(i, "value", v); }});
+            FieldInfo fields{.name = "control." + std::to_string(i) + ".fields", .kind = ve::FieldKind::String, .tooltip = "Values this control multiplies."};
             fields.list.separators = ";";
             fields.choices = [this](const void*) {
                 std::vector<ve::FieldChoice> out;
                 for (std::string& name : m_doc.controllable()) out.push_back({.value = std::move(name)});
                 return out;
             };
-            m_form->addValue({.label = "    multiplies", .field = fields,
+            m_form->addValue({.label = "    Multiplies", .field = fields,
                               .get = [read] {
                                   std::string text;
                                   for (const Json& f : read("fields", Json::array())) text += (text.empty() ? "" : "; ") + f.get<std::string>();
@@ -603,7 +607,7 @@ private:
                                   m_doc.setControl(i, "fields", names);
                               }});
         }
-        m_form->addButtons({{"+ Add control", "A number that whoever places the effect can change", [this] { m_doc.addControl(); }}});
+        m_form->addButtons({{"Add control", "Adds a value that can be changed wherever the effect is placed.", [this] { m_doc.addControl(); }}});
     }
 
     EffectDocument& m_doc;

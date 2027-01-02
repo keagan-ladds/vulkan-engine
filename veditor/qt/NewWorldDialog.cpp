@@ -59,7 +59,6 @@ std::optional<NewWorldAnswer> askNewWorld(Shell& shell, const ve::worldbuilder::
     QDialog dialog(&shell);
     dialog.setObjectName("newWorld");
     dialog.setWindowTitle("New world");
-    dialog.resize(460, 520);
     auto* layout = new QVBoxLayout(&dialog);
     auto* form = new QFormLayout;
     layout->addLayout(form);
@@ -69,9 +68,9 @@ std::optional<NewWorldAnswer> askNewWorld(Shell& shell, const ve::worldbuilder::
     form->addRow("Name", name);
     auto* size = new QComboBox;
     size->setObjectName("newWorld.size");
-    for (const int km : {1, 2, 4, 8}) size->addItem(QString("%1 x %1 km").arg(km), km * 1024);
+    for (const int km : {1, 2, 4, 8}) size->addItem(QString("%1 × %1 km").arg(km), km * 1024);
     size->setCurrentIndex(2);
-    size->setToolTip("The bigger, the longer a bake takes and the more disk its cooked ground needs. It can't be changed here later.");
+    size->setToolTip("Larger worlds take longer to bake and need more disk space. The size can't be changed later.");
     form->addRow("Size", size);
     auto* highest = new QSpinBox;
     highest->setObjectName("newWorld.highest");
@@ -79,11 +78,15 @@ std::optional<NewWorldAnswer> askNewWorld(Shell& shell, const ve::worldbuilder::
     highest->setSingleStep(50);
     highest->setValue(600);
     highest->setSuffix(" m");
-    highest->setToolTip("Mountains can't be higher than this");
-    form->addRow("Highest ground", highest);
+    highest->setToolTip("Height limit for mountains.");
+    form->addRow("Maximum height", highest);
 
-    layout->addWidget(new QLabel("Biomes. The first ticked one covers the ground at the start:"));
     const std::vector<BiomeFile> files = biomeFiles(shell);
+    layout->addWidget(new QLabel("Biomes"));
+    auto* hint = new QLabel(files.empty() ? "This project has no biomes yet. You can add some later with Assets > New > Biome." : "The first selected biome covers the whole world to begin with.");
+    hint->setObjectName("dim");
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
     auto* list = new QListWidget;
     list->setObjectName("newWorld.biomes");
     const ve::Terrain* terrain = sceneTerrain(shell);
@@ -93,18 +96,22 @@ std::optional<NewWorldAnswer> askNewWorld(Shell& shell, const ve::worldbuilder::
         row->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
         row->setCheckState(used ? Qt::Checked : Qt::Unchecked);
     }
-    layout->addWidget(list, 1);
-    if (files.empty()) layout->addWidget(new QLabel("The project has no biomes yet (Assets > New biome): the world gets no biome map."));
-    auto* use = new QCheckBox("Use it in the open scene");
+    layout->addWidget(list);
+    list->ensurePolished();
+    if (files.empty()) list->hide();
+    else list->setFixedHeight(std::min(list->count(), 10) * list->sizeHintForRow(0) + 2 * list->frameWidth() + 4); // (more rows scroll)
+    auto* use = new QCheckBox("Bake and use in the open scene");
     use->setObjectName("newWorld.use");
     use->setChecked(!terrain || terrain->heightmap.empty());
-    use->setToolTip("Bakes it, and the scene's terrain takes its ground, size and biomes. This can be undone.");
+    use->setToolTip("Bakes the world, then gives its ground, size and biomes to the scene's terrain, or adds a terrain. The change to the scene can be undone.");
     layout->addWidget(use);
     auto* wrong = new QLabel;
     wrong->setObjectName("newWorld.wrong");
     wrong->setWordWrap(true);
+    wrong->setMinimumHeight(2 * wrong->fontMetrics().lineSpacing()); // (room for a message: the dialog keeps its size)
     wrong->setStyleSheet("color: " + colors::kError.name());
     layout->addWidget(wrong);
+    layout->addStretch(1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText("Create");
     layout->addWidget(buttons);
@@ -133,6 +140,7 @@ std::optional<NewWorldAnswer> askNewWorld(Shell& shell, const ve::worldbuilder::
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     check();
     name->setFocus();
+    dialog.resize(460, dialog.sizeHint().height());
     if (dialog.exec() != QDialog::Accepted) return std::nullopt;
     NewWorldAnswer a = answer();
     a.world.seed = std::random_device{}() % 100000 + 1;

@@ -18,6 +18,7 @@
 #include "ve/scene/Spline.hpp"
 #include "ve/world/Terrain.hpp"
 
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
@@ -191,25 +192,75 @@ void Editor::drawViewport()
     if (m_showIcons) {
         std::vector<IconCandidate>& cands = m_iconCandidates;
         cands.clear();
-        auto add = [&](Component& c, int rank, const char* letter, uint32_t color) { cands.push_back({&c.gameObject(), rank, letter, color}); };
-        scene.forEach<PointLight>([&](PointLight& c) { add(c, 0, "L", IM_COL32(255, 210, 80, 230)); });
-        scene.forEach<DirectionalLight>([&](DirectionalLight& c) { add(c, 1, "S", IM_COL32(255, 240, 150, 230)); });
-        scene.forEach<AmbientProbe>([&](AmbientProbe& c) { add(c, 1, "P", IM_COL32(255, 190, 140, 230)); });
-        scene.forEach<ReflectionProbe>([&](ReflectionProbe& c) { add(c, 1, "R", IM_COL32(150, 220, 255, 230)); });
-        scene.forEach<AudioZone>([&](AudioZone& c) { add(c, 2, "Z", IM_COL32(80, 200, 255, 230)); });
-        scene.forEach<AudioSource>([&](AudioSource& c) { add(c, 3, "A", IM_COL32(230, 120, 255, 230)); });
-        scene.forEach<Camera>([&](Camera& c) { add(c, 4, "C", IM_COL32(220, 220, 220, 230)); });
-        scene.forEach<DecalProjector>([&](DecalProjector& c) { add(c, 4, "D", IM_COL32(120, 255, 200, 230)); });
+        // (The same pictures as in the hierarchy, in a few strokes.)
+        const auto drawMarker = [list](glm::vec2 at, Marker marker, uint32_t color) {
+            const auto p = [at](float x, float y) { return ImVec2(at.x + x, at.y + y); };
+            const auto line = [&](float x0, float y0, float x1, float y1) { list->AddLine(p(x0, y0), p(x1, y1), color, 1.4f); };
+            const auto box = [&](float x0, float y0, float x1, float y1) { list->AddRect(p(x0, y0), p(x1, y1), color, 0.0f, 0, 1.4f); };
+            const auto arc = [&](float x, float y, float radius, float from, float to) {
+                list->PathArcTo(p(x, y), radius, from, to, 12);
+                list->PathStroke(color, 0, 1.4f);
+            };
+            switch (marker) {
+            case Marker::Light: // a bulb
+                list->AddCircle(p(0, -2), 4.0f, color, 0, 1.4f);
+                line(-1.8f, 4, 1.8f, 4);
+                line(-1.2f, 6, 1.2f, 6);
+                break;
+            case Marker::Sun:
+            case Marker::Ambient:
+                list->AddCircle(p(0, 0), 2.8f, color, 0, 1.4f);
+                for (int i = 0; i < (marker == Marker::Sun ? 8 : 4); ++i) {
+                    const float a = glm::two_pi<float>() * float(i) / (marker == Marker::Sun ? 8.0f : 4.0f);
+                    line(std::cos(a) * 4.6f, std::sin(a) * 4.6f, std::cos(a) * 7.0f, std::sin(a) * 7.0f);
+                }
+                break;
+            case Marker::Probe: // a ball that mirrors
+                list->AddCircle(p(0, 0), 5.5f, color, 0, 1.4f);
+                arc(0, 0, 3.0f, 3.3f, 4.6f);
+                break;
+            case Marker::Zone:
+                for (int i = 0; i < 4; ++i) arc(0, 0, 5.5f, 1.571f * float(i) + 0.3f, 1.571f * float(i) + 1.27f);
+                list->AddCircleFilled(p(0, 0), 1.5f, color);
+                break;
+            case Marker::Sound: // a loudspeaker
+                list->AddQuadFilled(p(-5.5f, -1.8f), p(-3, -1.8f), p(-3, 1.8f), p(-5.5f, 1.8f), color);
+                list->AddTriangleFilled(p(-4.5f, 0), p(0, -4.5f), p(0, 4.5f), color);
+                arc(0, 0, 3.2f, -0.8f, 0.8f);
+                arc(0, 0, 5.8f, -0.8f, 0.8f);
+                break;
+            case Marker::Camera:
+                box(-6, -3, 2, 4);
+                list->AddTriangleFilled(p(2.5f, 0.5f), p(6, -2.5f), p(6, 3.5f), color);
+                break;
+            case Marker::Decal: // a sheet that is laid on
+                box(-4.5f, -4.5f, 4.5f, 4.5f);
+                line(-4.5f, 1, 1, -4.5f);
+                break;
+            case Marker::Empty:
+                list->AddCircleFilled(p(0, 0), 2.5f, color);
+                break;
+            }
+        };
+        auto add = [&](Component& c, int rank, Marker marker, uint32_t color) { cands.push_back({&c.gameObject(), rank, marker, color}); };
+        scene.forEach<PointLight>([&](PointLight& c) { add(c, 0, Marker::Light, IM_COL32(255, 210, 80, 230)); });
+        scene.forEach<DirectionalLight>([&](DirectionalLight& c) { add(c, 1, Marker::Sun, IM_COL32(255, 240, 150, 230)); });
+        scene.forEach<AmbientProbe>([&](AmbientProbe& c) { add(c, 1, Marker::Ambient, IM_COL32(255, 190, 140, 230)); });
+        scene.forEach<ReflectionProbe>([&](ReflectionProbe& c) { add(c, 1, Marker::Probe, IM_COL32(150, 220, 255, 230)); });
+        scene.forEach<AudioZone>([&](AudioZone& c) { add(c, 2, Marker::Zone, IM_COL32(80, 200, 255, 230)); });
+        scene.forEach<AudioSource>([&](AudioSource& c) { add(c, 3, Marker::Sound, IM_COL32(230, 120, 255, 230)); });
+        scene.forEach<Camera>([&](Camera& c) { add(c, 4, Marker::Camera, IM_COL32(220, 220, 220, 230)); });
+        scene.forEach<DecalProjector>([&](DecalProjector& c) { add(c, 4, Marker::Decal, IM_COL32(120, 255, 200, 230)); });
         for (const auto& o : scene.objects()) // empty markers: cheap checks only
             if (o->persistent && o->components().empty() && o->transform().children().empty())
-                cands.push_back({o.get(), 5, "o", IM_COL32(200, 200, 200, 200)});
+                cands.push_back({o.get(), 5, Marker::Empty, IM_COL32(200, 200, 200, 200)});
         std::sort(cands.begin(), cands.end(), [](const IconCandidate& a, const IconCandidate& b) {
             return a.object != b.object ? std::less<>()(a.object, b.object) : a.rank < b.rank;
         });
         for (size_t i = 0; i < cands.size(); ++i) {
             if (i > 0 && cands[i].object == cands[i - 1].object) continue; // a better icon was taken
             GameObject* o = cands[i].object;
-            const char* letter = cands[i].letter;
+            const Marker marker = cands[i].marker;
             const uint32_t color = cands[i].color;
             if (o->isDestroyed() || o->hideInHierarchy || !o->activeInHierarchy()) continue;
             if (!m_showCodeObjects && !o->persistent) continue;
@@ -218,10 +269,9 @@ void Editor::drawViewport()
             const auto s = view.project(p);
             if (!s || s->x < 0 || s->y < 0 || s->x > view.size.x || s->y > view.size.y) continue;
             const bool active = o->id() == m_selected.id(), sel = active || isSelected(*o);
-            list->AddCircleFilled(ImVec2(s->x, s->y), 9.0f,
+            list->AddCircleFilled(ImVec2(s->x, s->y), 11.0f,
                                   active ? IM_COL32(255, 220, 40, 255) : sel ? IM_COL32(255, 160, 40, 230) : IM_COL32(20, 20, 20, 170));
-            list->AddCircle(ImVec2(s->x, s->y), 9.0f, color, 0, 1.5f);
-            list->AddText(ImVec2(s->x - 3.5f, s->y - 7.0f), color, letter);
+            drawMarker(*s, marker, sel ? IM_COL32(20, 20, 20, 255) : color);
             icons.push_back({*s, o->id()});
         }
     }
@@ -341,7 +391,7 @@ void Editor::drawViewport()
         switch (ev) {
         case Gizmo::Event::Began: beginEdit(*sel); break;
         case Gizmo::Event::Ended:
-            endEdit(m_gizmoOptions.mode == GizmoMode::Translate ? "Move" : m_gizmoOptions.mode == GizmoMode::Rotate ? "Rotate" : "Scale");
+            endEdit((m_gizmoOptions.mode == GizmoMode::Translate ? "Move " : m_gizmoOptions.mode == GizmoMode::Rotate ? "Rotate " : "Scale ") + sel->name());
             afterTransformEdit(*sel);
             break;
         default: break;

@@ -286,10 +286,14 @@ void registerWaterInteractionTypes(TypeRegistry& r)
 {
     r.add<WaterDisturber>("WaterDisturber", [](TypeBuilder<WaterDisturber>& t) {
         t.category("World");
-        t.field("radius", &WaterDisturber::radius).range(0.01f, 20.0f).speed(0.01f).tooltip("size of the disturbance (m)");
-        t.field("strength", &WaterDisturber::strength).range(0.0f, 10.0f).speed(0.01f).tooltip("how hard it pushes the water when it moves (1 = a wading person)");
-        t.field("foam", &WaterDisturber::foam).range(0.0f, 4.0f).speed(0.01f).tooltip("foam it leaves when it moves");
-        t.field("offset", &WaterDisturber::offset).tooltip("where on the object (m, local)");
+        t.about("Makes ripples and foam where the object moves through water: a foot, a wheel, a hull.");
+        t.field("radius", &WaterDisturber::radius).range(0.01f, 20.0f).speed(0.01f).unit("m")
+            .tooltip("Size of the part that touches the water. A foot is about 0.3, a wheel 0.5.");
+        t.field("strength", &WaterDisturber::strength).range(0.0f, 10.0f).speed(0.01f)
+            .tooltip("How hard it pushes the water as it moves. 1 is a wading person. 0 leaves no ripples.");
+        t.field("foam", &WaterDisturber::foam).range(0.0f, 4.0f).speed(0.01f)
+            .tooltip("How much foam it leaves as it moves. 1 is a wading person, 0 leaves none.");
+        t.field("offset", &WaterDisturber::offset).tooltip("Where on the object it touches the water, in meters along the object's own axes.");
         t.property(
              "depthMarks", FieldKind::Json, [](const WaterDisturber& d) { return Json(d.depthMarks); },
              [](WaterDisturber& d, const Json& j) {
@@ -298,10 +302,23 @@ void registerWaterInteractionTypes(TypeRegistry& r)
                      for (const Json& v : j)
                          if (v.is_number()) d.depthMarks.push_back(v.get<float>());
              })
-            .tooltip("depths (m) whose crossing raises an event, e.g. [0.6, 1.2]");
+            .tooltip("Depths in meters that tell the game when they are crossed, such as [0.6, 1.2]. Empty reports only entering and leaving.");
     });
     r.add<Buoyancy>("Buoyancy", [](TypeBuilder<Buoyancy>& t) {
         t.category("Physics");
+        t.about("Makes a dynamic rigidbody float: water pushes it up, slows it and carries it along.");
+        t.field("volume", &Buoyancy::volume).range(0.0f, 10000.0f).speed(0.01f).unit("m³")
+            .tooltip("Volume that can be under water. More floats higher. 0 takes it from the rigidbody's shape.");
+        t.field("waterDensity", &Buoyancy::waterDensity).range(100.0f, 3000.0f).speed(1.0f).unit("kg/m³")
+            .tooltip("Weight of the water. Fresh water is 1000. Heavier liquids, such as mud, lift more.");
+        t.field("flowPush", &Buoyancy::flowPush).range(0.0f, 2.0f).speed(0.01f)
+            .tooltip("How much the current carries it along. 0 is not at all, 1 is at the speed of the water.");
+        t.field("drag", &Buoyancy::drag).range(0.0f, 20.0f).speed(0.01f).header("Damping").unit("/s")
+            .tooltip("How quickly it loses speed through the water when fully under.");
+        t.field("bobDamping", &Buoyancy::bobDamping).range(0.0f, 50.0f).speed(0.05f).unit("/s")
+            .tooltip("How quickly bobbing up and down dies away when fully under.");
+        t.field("angularDrag", &Buoyancy::angularDrag).range(0.0f, 20.0f).speed(0.01f).label("Spin damping").unit("/s")
+            .tooltip("How quickly spinning dies away when fully under.");
         t.property(
              "points", FieldKind::Json,
              [](const Buoyancy& b) {
@@ -315,14 +332,9 @@ void registerWaterInteractionTypes(TypeRegistry& r)
                      for (const Json& v : j)
                          if (v.is_array() && v.size() == 3) b.points.emplace_back(v[0].get<float>(), v[1].get<float>(), v[2].get<float>());
              })
-            .tooltip("sample points (local m, [[x,y,z],...]); empty = the corners of the Rigidbody's shape");
-        t.field("volume", &Buoyancy::volume).range(0.0f, 10000.0f).speed(0.01f).tooltip("m^3 that can go under; 0 = from the shape");
-        t.field("pointHeight", &Buoyancy::pointHeight).range(0.0f, 100.0f).speed(0.01f).tooltip("each point is fully under this far below it (m); 0 = half the shape");
-        t.field("waterDensity", &Buoyancy::waterDensity).range(100.0f, 3000.0f).speed(1.0f).tooltip("kg/m^3");
-        t.field("drag", &Buoyancy::drag).range(0.0f, 20.0f).speed(0.01f).tooltip("speed lost per second relative to the water (1/s)");
-        t.field("bobDamping", &Buoyancy::bobDamping).range(0.0f, 50.0f).speed(0.05f).tooltip("vertical speed lost per second under water (1/s)");
-        t.field("angularDrag", &Buoyancy::angularDrag).range(0.0f, 20.0f).speed(0.01f).tooltip("spin lost per second under water (1/s)");
-        t.field("flowPush", &Buoyancy::flowPush).range(0.0f, 2.0f).speed(0.01f).tooltip("how much the flow carries it (1 = at its speed)");
+            .header("Advanced", true).label("Sample points").tooltip("Places that the water pushes up, as [[x, y, z], ...] in meters. Empty uses the corners of the rigidbody's shape.");
+        t.field("pointHeight", &Buoyancy::pointHeight).range(0.0f, 100.0f).speed(0.01f).unit("m")
+            .tooltip("Depth at which a sample point counts as fully under water. 0 uses half the height of the shape.");
     });
 }
 

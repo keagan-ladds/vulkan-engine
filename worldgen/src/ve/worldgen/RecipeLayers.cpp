@@ -16,7 +16,7 @@ using Kind = LayerSetting::Kind;
 
 LayerSetting number(const char* key, const char* label, const char* unit, float standard, float min, float max, int digits, const char* tip)
 {
-    return {.key = key, .label = label, .kind = Kind::Number, .unit = unit, .min = min, .max = max, .digits = digits, .standard = writtenNumber(standard), .tip = tip, .choices = {}, .needs = {}};
+    return {.key = key, .label = label, .kind = Kind::Number, .unit = unit, .min = min, .max = max, .digits = digits, .standard = writtenNumber(standard), .tip = tip, .choices = {}, .choiceNames = {}, .condition = {}, .needs = {}};
 }
 
 LayerSetting whole(const char* key, const char* label, int standard, int min, int max, const char* tip)
@@ -60,62 +60,63 @@ std::vector<LayerType> makeTypes()
     std::vector<LayerType> all;
     {
         const NoiseLayer d;
-        LayerSetting type = other(Kind::Choice, "type", "Shape", "rolling", "rolling: hills and hollows; ridged: sharp crests over the ground");
+        LayerSetting type = other(Kind::Choice, "type", "Shape", "rolling", "Rolling hills rise and fall around the ground. Sharp ridges only rise above it.");
         type.choices = {"rolling", "ridged"};
-        all.push_back({"noise", "Hills", "Rolling hills or sharp ridges, large or small",
-                       {type, number("height", "Height", "m", d.height, -5000.0f, 5000.0f, 1, "Height of the largest hills"),
-                        number("scale", "Size", "m", d.shape.scale, 1.0f, 50000.0f, 0, "From one large hill to the next"),
-                        whole("octaves", "Detail", d.shape.octaves, 1, 16, "How many times smaller hills are added, each half the size of the ones before"),
-                        number("gain", "Roughness", "", d.shape.gain, 0.0f, 1.0f, 2, "Height of the smaller hills next to the larger ones"),
-                        number("warp", "Bent", "m", d.shape.warp, 0.0f, 5000.0f, 0, "How far the shapes are bent out of line")}});
+        type.choiceNames = {"Rolling hills", "Sharp ridges"};
+        all.push_back({"noise", "Hills", "Adds rolling hills or sharp ridges, large or small.",
+                       {type, number("height", "Height", "m", d.height, -5000.0f, 5000.0f, 1, "Height of the largest hills. A negative value turns them upside down."),
+                        number("scale", "Size", "m", d.shape.scale, 1.0f, 50000.0f, 0, "Distance from one large hill to the next."),
+                        whole("octaves", "Detail", d.shape.octaves, 1, 16, "Number of hill sizes. Each one is half the size of the one before."),
+                        number("gain", "Roughness", "", d.shape.gain, 0.0f, 1.0f, 2, "Height of each smaller size of hills relative to the one before. Higher values look rougher."),
+                        number("warp", "Distortion", "m", d.shape.warp, 0.0f, 5000.0f, 0, "How far the hills are pushed out of shape, to look less regular. 0 turns it off.")}});
     }
     {
         const DuneSettings d;
-        all.push_back({"dunes", "Dunes", "Rows of sand dunes across the wind",
-                       {number("height", "Height", "m", d.height, 0.0f, 500.0f, 1, "Of the tallest crests"), number("spacing", "Spacing", "m", d.spacing, 10.0f, 5000.0f, 0, "From one crest to the next"),
-                        number("windDegrees", "Wind", "degrees", d.windDegrees, -360.0f, 360.0f, 0, "Where it blows to: 0 north, 90 east"),
-                        number("slipDegrees", "Steep side", "degrees", d.slipDegrees, 5.0f, 45.0f, 0, "Slope of the side away from the wind; dry sand settles near 34")}});
+        all.push_back({"dunes", "Dunes", "Adds rows of sand dunes across the wind.",
+                       {number("height", "Height", "m", d.height, 0.0f, 500.0f, 1, "Height of the tallest crests."), number("spacing", "Spacing", "m", d.spacing, 10.0f, 5000.0f, 0, "Distance from one crest to the next."),
+                        number("windDegrees", "Wind direction", "°", d.windDegrees, -360.0f, 360.0f, 0, "Direction the wind blows to: 0 is north, 90 is east."),
+                        number("slipDegrees", "Steep side angle", "°", d.slipDegrees, 5.0f, 45.0f, 0, "Slope of the side away from the wind. Dry sand settles at about 34°.")}});
     }
     {
         const KopjeSettings d;
-        all.push_back({"kopjes", "Rock hills (kopjes)", "Lone hills of huge, rounded rocks standing out of a plain",
-                       {number("perKm2", "How many", "per km²", d.perKm2, 0.0f, 100.0f, 1, "At most"), range("height", "Height", "m", d.height, 1.0f, 200.0f, "Of the lowest and the tallest")}});
+        all.push_back({"kopjes", "Rock hills (kopjes)", "Adds lone hills of huge, rounded rocks that stand out of a plain.",
+                       {number("perKm2", "Density", "per km²", d.perKm2, 0.0f, 100.0f, 1, "Most rock hills on a square kilometer. The conditions below can leave fewer."), range("height", "Height range", "m", d.height, 1.0f, 200.0f, "Height of the lowest and the tallest rock hills.")}});
     }
     {
         const DeltaSettings d;
-        all.push_back({"delta", "Delta", "Low islands between channels and pools, on low ground at the water",
-                       {number("height", "Islands", "m", d.height, 0.0f, 50.0f, 1, "How far they stand above the water"), number("depth", "Channels", "m", d.depth, 0.1f, 50.0f, 1, "How far they reach below it"),
-                        number("scale", "Size", "m", d.scale, 10.0f, 5000.0f, 0, "Of an island with its channels"),
-                        number("reach", "Up to", "m", d.reach, 0.1f, 200.0f, 1, "Ground up to this far above the water becomes delta")}});
+        all.push_back({"delta", "Delta", "Turns low ground near the water into islands, channels and pools.",
+                       {number("height", "Island height", "m", d.height, 0.0f, 50.0f, 1, "Height of the islands above the water."), number("depth", "Channel depth", "m", d.depth, 0.1f, 50.0f, 1, "Depth of the channels and pools."),
+                        number("scale", "Island size", "m", d.scale, 10.0f, 5000.0f, 0, "Size of an island with the channels around it."),
+                        number("reach", "Maximum height above water", "m", d.reach, 0.1f, 200.0f, 1, "Ground up to this height above the water becomes part of the delta. The delta fades out over the upper half.")}});
     }
     {
         const StreamPowerLayer d;
         const StreamPowerSettings& e = d.settings;
-        all.push_back({"streamPower", "Erosion", "Running water cuts valleys, and slopes settle. Hills in layers above it are worn, those below it aren't",
-                       {number("strength", "Strength", "", e.strength, 0.0f, 20.0f, 2, "How deep water cuts; 0: only the slopes settle"),
-                        number("minValleyArea", "Valleys from", "km²", e.minValleyArea, 0.0f, 100.0f, 3, "Land that drains into the smallest valley: less gives more side valleys"),
-                        number("maxUplift", "Pushes back", "m", e.maxUplift, 1.0f, 5000.0f, 0, "How far below its drawn height land still pushes back up harder"),
-                        number("maxSlopeDegrees", "Steepest ground", "degrees", e.maxSlopeDegrees, 5.0f, 80.0f, 0, "No ground is left steeper than this..."),
-                        number("slopeVariation", "... give or take", "degrees", e.slopeVariation, 0.0f, 40.0f, 0, "Firmer and weaker rock"),
-                        number("rockVariation", "Winding", "", e.rockVariation, 0.0f, 1.0f, 2, "0: straight, regular valleys; 1: they wind and branch unevenly"),
-                        number("ridgeRounding", "Rounded ridges", "m", e.ridgeRounding, 0.0f, 200.0f, 0, "Crests and hollows are rounded over about this distance"),
-                        number("valleyWidth", "Valley floor", "m", e.valleyWidth, 0.0f, 1000.0f, 0, "Its width where 1 km² drains into it"),
-                        number("maxValleyWidth", "... at most", "m", e.maxValleyWidth, 0.0f, 2000.0f, 0, ""),
-                        byBiome(number("maxSlopeByBiome", "Steepest ground by biome", "degrees", e.maxSlopeDegrees, 5.0f, 80.0f, 0, "Less gives wide, gentle valley sides")),
-                        byBiome(number("strengthByBiome", "Strength by biome", "", 1.0f, 0.0f, 20.0f, 2, "Times the strength above")),
-                        with(number("biomeBlend", "Biomes blend over", "m", d.biomeBlend, 0.0f, 5000.0f, 0, "From one biome's slope and strength to the next one's"), {"maxSlopeByBiome", "strengthByBiome"})}});
+        all.push_back({"streamPower", "Erosion", "Cuts valleys with running water and settles steep slopes. It wears down the layers above it, not those below.",
+                       {number("strength", "Strength", "", e.strength, 0.0f, 20.0f, 2, "How deep water cuts into the land. 0 cuts no valleys and only settles the slopes."),
+                        number("minValleyArea", "Minimum valley area", "km²", e.minValleyArea, 0.0f, 100.0f, 3, "Area of land that drains into the smallest valleys. Lower values make more side valleys."),
+                        number("maxUplift", "Uplift limit", "m", e.maxUplift, 1.0f, 5000.0f, 0, "Limits how hard deeply cut land rises back to its drawn height. Lower values keep high ground cut into many small valleys."),
+                        number("maxSlopeDegrees", "Maximum slope", "°", e.maxSlopeDegrees, 5.0f, 80.0f, 0, "Steepest ground left after erosion. Steeper slopes settle to about this angle."),
+                        number("slopeVariation", "Slope variation", "°", e.slopeVariation, 0.0f, 40.0f, 0, "How much the maximum slope varies from place to place, as in firmer and weaker rock."),
+                        number("rockVariation", "Valley irregularity", "", e.rockVariation, 0.0f, 1.0f, 2, "0 makes straight, regular valleys. 1 makes them wind and branch unevenly."),
+                        number("ridgeRounding", "Ridge rounding", "m", e.ridgeRounding, 0.0f, 200.0f, 0, "Distance over which crests and hollows are rounded. Lower values keep them sharper."),
+                        number("valleyWidth", "Valley floor width", "m", e.valleyWidth, 0.0f, 1000.0f, 0, "Width of the flat floor of a valley that drains 1 km². Larger valleys get wider floors. 0 makes no flat floors."),
+                        number("maxValleyWidth", "Maximum floor width", "m", e.maxValleyWidth, 0.0f, 2000.0f, 0, "Limits how wide the floors of large valleys get."),
+                        byBiome(number("maxSlopeByBiome", "Maximum slope by biome", "°", e.maxSlopeDegrees, 5.0f, 80.0f, 0, "Steepest ground in this biome. Lower values make wide, gentle valley sides.")),
+                        byBiome(number("strengthByBiome", "Strength by biome", "", 1.0f, 0.0f, 20.0f, 2, "Multiplies the erosion strength in this biome. 1 leaves it as it is, 0 cuts no valleys.")),
+                        with(number("biomeBlend", "Biome blend distance", "m", d.biomeBlend, 0.0f, 5000.0f, 0, "Distance over which the slope and strength change from one biome to the next."), {"maxSlopeByBiome", "strengthByBiome"})}});
     }
     {
         const ThermalSettings d;
-        all.push_back({"thermal", "Slides", "Ground that is too steep slides down and gathers at the foot",
-                       {number("maxSlopeDegrees", "Steepest ground", "degrees", d.maxSlopeDegrees, 1.0f, 89.0f, 0, "Anything steeper slides"),
-                        whole("rounds", "Rounds", d.rounds, 0, 10000, "How far it slides: more gathers further out")}});
+        all.push_back({"thermal", "Landslides", "Lets ground that is too steep slide down and gather at the foot of the slope.",
+                       {number("maxSlopeDegrees", "Maximum slope", "°", d.maxSlopeDegrees, 1.0f, 89.0f, 0, "Ground steeper than this slides down."),
+                        whole("rounds", "Slide steps", d.rounds, 0, 10000, "How long the ground slides. Higher values carry it farther from the slope.")}});
     }
     {
         const LayoutElevationLayer d;
-        all.push_back({"layoutElevation", "Drawn shapes", "The land as it is drawn on the map. Without this layer there is none of it",
-                       {number("warp", "Bent", "m", d.warp, 0.0f, 5000.0f, 0, "How far the shapes and the biomes' borders are bent, to look less drawn"),
-                        number("warpScale", "Size of the bends", "m", d.warpScale, 10.0f, 50000.0f, 0, "")}});
+        all.push_back({"layoutElevation", "Drawn shapes", "Creates the land drawn on the map. Without this layer, the drawn shapes have no effect on the ground.",
+                       {number("warp", "Distortion", "m", d.warp, 0.0f, 5000.0f, 0, "How far the drawn shapes and biome borders are bent, to look more natural. 0 turns it off."),
+                        number("warpScale", "Distortion size", "m", d.warpScale, 10.0f, 50000.0f, 0, "Size of the bends. Higher values make longer, gentler curves.")}});
     }
     return all;
 }
@@ -123,22 +124,24 @@ std::vector<LayerType> makeTypes()
 std::vector<LayerSetting> makeMask()
 {
     const Mask d;
-    LayerSetting height = range("height", "Between heights", "m", {0.0f, 100.0f}, -20000.0f, 20000.0f, "Only where the ground so far is between these heights");
-    LayerSetting slope = range("slope", "Between slopes", "degrees", {0.0f, 10.0f}, 0.0f, 90.0f, "Only where the ground so far is this steep");
+    LayerSetting height = range("height", "Height range", "m", {0.0f, 100.0f}, -20000.0f, 20000.0f, "Applies the layer only where the ground made by the layers above is between these heights.");
+    LayerSetting slope = range("slope", "Slope range", "°", {0.0f, 10.0f}, 0.0f, 90.0f, "Applies the layer only where the slope of the ground made by the layers above is in this range.");
     height.optional = slope.optional = true;
+    height.condition = "Limit by height";
+    slope.condition = "Limit by slope";
     return {
-        other(Kind::Biomes, "biome", "In biomes", LayerJson::array(), "Only in these biomes, as drawn on the map; none: in all of them"),
-        other(Kind::Features, "feature", "In features", LayerJson::array(), "Only in these terrain features; none: anywhere"),
-        with(number("blend", "Fades over", "m", d.blend, 0.0f, 5000.0f, 0, "Width of the change at a biome's or a feature's border"), {"biome", "feature"}),
+        other(Kind::Biomes, "biome", "Biomes", LayerJson::array(), "Applies the layer only in these biomes, as drawn on the map. Empty applies it in all of them."),
+        other(Kind::Features, "feature", "Features", LayerJson::array(), "Applies the layer only in these terrain features. Empty applies it anywhere."),
+        with(number("blend", "Border fade", "m", d.blend, 0.0f, 5000.0f, 0, "Distance over which the layer fades at the border of a biome or feature."), {"biome", "feature"}),
         height,
-        with(number("heightBlend", "Fades over", "m", d.heightBlend, 0.0f, 5000.0f, 0, "Beyond either height"), {"height"}),
+        with(number("heightBlend", "Height fade", "m", d.heightBlend, 0.0f, 5000.0f, 0, "How far below and above the height range the layer fades out."), {"height"}),
         slope,
-        with(number("slopeBlend", "Fades over", "degrees", d.slopeBlend, 0.0f, 90.0f, 0, "Beyond either slope"), {"slope"}),
-        number("noiseScale", "In patches of", "m", d.noiseScale, 0.0f, 50000.0f, 0, "About this size; 0: no patches"),
-        with(number("noiseCoverage", "Patches cover", "", d.noiseCoverage, 0.0f, 1.0f, 2, "Share of the land, 0 to 1"), {"noiseScale"}),
-        number("waterWithin", "Water within", "m", d.waterWithin, 0.0f, 5000.0f, 0, "Only this close to the sea or a lake; 0: anywhere"),
-        with(other(Kind::Text, "image", "Image", "", "A painted image over the whole map, white = full effect: a file in the world's folder"), {"image"}),
-        other(Kind::Flag, "invert", "Everywhere but there", false, "Turns the conditions round"),
+        with(number("slopeBlend", "Slope fade", "°", d.slopeBlend, 0.0f, 90.0f, 0, "How far below and above the slope range the layer fades out."), {"slope"}),
+        number("noiseScale", "Patch size", "m", d.noiseScale, 0.0f, 50000.0f, 0, "Applies the layer in random patches of about this size. 0 makes no patches."),
+        with(number("noiseCoverage", "Patch coverage", "", d.noiseCoverage, 0.0f, 1.0f, 2, "Share of the land that the patches cover, from 0 to 1."), {"noiseScale"}),
+        number("waterWithin", "Distance to water", "m", d.waterWithin, 0.0f, 5000.0f, 0, "Applies the layer only this close to the sea or a lake. 0 applies it anywhere."),
+        with(other(Kind::Text, "image", "Mask image", "", "Image in the world's folder that covers the whole map. White applies the layer fully, black not at all."), {"image"}),
+        other(Kind::Flag, "invert", "Invert conditions", false, "Applies the layer everywhere except where the conditions are met."),
     };
 }
 

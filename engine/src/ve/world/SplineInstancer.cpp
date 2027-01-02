@@ -294,29 +294,41 @@ void registerSplineInstancerTypes(TypeRegistry& r)
 {
     r.add<SplineInstancer>("SplineInstancer", [](TypeBuilder<SplineInstancer>& t) {
         t.category("World");
-        t.field("mesh", &SplineInstancer::mesh).assets(".gltf .glb").list("|;").tooltip("glTF model repeated along the spline (variants picked at random)");
-        t.field("viewDistance", &SplineInstancer::viewDistance).range(1.0f, 10000.0f).speed(5.0f);
-        t.field("shadowDistance", &SplineInstancer::shadowDistance).range(0.0f, 10000.0f).speed(5.0f);
-        t.field("castShadows", &SplineInstancer::castShadows);
-        t.field("collision", &SplineInstancer::collision).tooltip("a static box collider per item");
-        t.field("spacing", &SplineInstancer::spacing).range(0.05f, 1000.0f).speed(0.05f).tooltip("metres between items");
-        t.field("atPoints", &SplineInstancer::atPoints).tooltip("one item at each control point instead of by spacing");
-        t.field("fitEnds", &SplineInstancer::fitEnds).tooltip("adjust the spacing so items land on both ends");
-        t.field("startOffset", &SplineInstancer::startOffset).range(0.0f, 10000.0f).speed(0.05f);
-        t.field("offset", &SplineInstancer::offset).tooltip("x: to the right of the path, y: up (m)");
-        t.field("followGround", &SplineInstancer::followGround).tooltip("drop items onto the terrain");
-        t.field("tiltWithGround", &SplineInstancer::tiltWithGround);
-        t.field("alignToPath", &SplineInstancer::alignToPath).tooltip("items' +X along the path");
-        t.field("yaw", &SplineInstancer::yaw).range(-360.0f, 360.0f).tooltip("extra rotation about Y (degrees)");
-        t.field("randomYaw", &SplineInstancer::randomYaw).range(0.0f, 180.0f);
-        t.field("scaleRange", &SplineInstancer::scaleRange);
-        t.field("jitter", &SplineInstancer::jitter).range(0.0f, 100.0f).speed(0.01f).tooltip("random sideways offset (m)");
-        t.field("seed", &SplineInstancer::seed);
-        t.field("cableAttach", &SplineInstancer::cableAttach).list(";").tooltip("cable points in the item's local space, each x,y,z");
-        t.field("cableSag", &SplineInstancer::cableSag).range(0.0f, 0.5f).speed(0.001f).tooltip("sag / span (0 = straight rails)");
-        t.field("cableRadius", &SplineInstancer::cableRadius).range(0.001f, 1.0f).speed(0.001f);
-        t.field("cableColor", &SplineInstancer::cableColor).color();
-        t.field("cableSides", &SplineInstancer::cableSides).range(3.0f, 12.0f);
+        t.about("Repeats a model along a spline: fences, poles, street lights, rows of crops. It can string cables between them.");
+        t.field("mesh", &SplineInstancer::mesh).assets(".gltf .glb").list("|;").label("Model")
+            .tooltip("Model to repeat. With several, each item picks one at random. Empty places only the cables.");
+        t.field("spacing", &SplineInstancer::spacing).range(0.05f, 1000.0f).speed(0.05f).unit("m").tooltip("Distance between items along the path.");
+        t.field("atPoints", &SplineInstancer::atPoints).label("One at each point")
+            .tooltip("Puts an item at each point of the spline instead of using the spacing.");
+        t.field("fitEnds", &SplineInstancer::fitEnds).label("Fit to ends").tooltip("Adjusts the spacing a little so that items land on both ends of the path.");
+        t.field("startOffset", &SplineInstancer::startOffset).range(0.0f, 10000.0f).speed(0.05f).unit("m")
+            .tooltip("How far along the path the first item stands.");
+        t.field("offset", &SplineInstancer::offset).header("Placement").unit("m").tooltip("Moves every item to the right of the path (X) and up (Y).");
+        t.field("followGround", &SplineInstancer::followGround).tooltip("Places items on the terrain. Off: they sit on the spline itself.");
+        t.field("tiltWithGround", &SplineInstancer::tiltWithGround).tooltip("Leans items with the slope of the ground. Off: they stand upright.");
+        t.field("alignToPath", &SplineInstancer::alignToPath).tooltip("Turns items to face along the path. Off: they all keep the same direction.");
+        t.field("yaw", &SplineInstancer::yaw).range(-360.0f, 360.0f).label("Rotation").unit("°")
+            .tooltip("Extra turn about the vertical axis. 90 makes items face across the path.");
+        t.field("collision", &SplineInstancer::collision).tooltip("Gives each item a solid box, so that nothing can pass through it.");
+        t.field("randomYaw", &SplineInstancer::randomYaw).range(0.0f, 180.0f).header("Variation").label("Random rotation").unit("°")
+            .tooltip("Turns each item by a random amount, up to this much either way.");
+        t.field("scaleRange", &SplineInstancer::scaleRange).fromTo().label("Scale range").unit("×").tooltip("Each item gets a random scale between these.");
+        t.field("jitter", &SplineInstancer::jitter).range(0.0f, 100.0f).speed(0.01f).label("Position variation").unit("m")
+            .tooltip("Moves each item sideways by a random amount, up to this much either way.");
+        t.field("cableAttach", &SplineInstancer::cableAttach).list(";").header("Cables").label("Attachment points")
+            .tooltip("Where cables attach to each item, as x,y,z in its own space. There is one cable for each point. Empty strings none.");
+        t.field("cableSag", &SplineInstancer::cableSag).range(0.0f, 0.5f).speed(0.001f)
+            .tooltip("How far cables hang in the middle, as a share of the distance between items. 0 makes straight rails, 0.03 suits powerlines.");
+        t.field("cableRadius", &SplineInstancer::cableRadius).range(0.001f, 1.0f).speed(0.001f).unit("m").tooltip("Half the thickness of the cables.");
+        t.field("cableColor", &SplineInstancer::cableColor).color().tooltip("Color of the cables.");
+        t.field("viewDistance", &SplineInstancer::viewDistance).range(1.0f, 10000.0f).speed(5.0f).header("Shadows and distance").label("Draw distance").unit("m")
+            .tooltip("Items are not drawn beyond this distance.");
+        t.field("castShadows", &SplineInstancer::castShadows).tooltip("Items cast shadows, up to the shadow distance.");
+        t.field("shadowDistance", &SplineInstancer::shadowDistance).range(0.0f, 10000.0f).speed(5.0f).unit("m")
+            .tooltip("Items cast no shadows beyond this distance.");
+        t.field("cableSides", &SplineInstancer::cableSides).range(3.0f, 12.0f).header("Advanced", true)
+            .tooltip("Sides of the cable tube. More makes thick cables rounder.");
+        t.field("seed", &SplineInstancer::seed).label("Random seed").tooltip("Change this for different random models, rotations, scales and offsets.");
         t.onChanged([](SplineInstancer& s) { s.markDirty(); });
     });
 }
