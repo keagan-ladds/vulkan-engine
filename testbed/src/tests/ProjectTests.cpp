@@ -342,7 +342,7 @@ class FieldsShown : public Test {
         ctx.check("a field can say when it has an effect", found);
 
         // A handier view of a stored value is not written to files, and can still be read and set.
-        auto& ground = ve::GameObject::engine().scene().spawn<ve::Terrain>("Ground");
+        auto& ground = ve::GameObject::engine().scene().spawn<ve::Terrain>();
         ground.size = 32.0f;
         const ve::TypeInfo& type = *ve::TypeRegistry::get().find("Terrain");
         const ve::FieldInfo* length = type.field("waveLengthX");

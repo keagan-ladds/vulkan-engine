@@ -2210,6 +2210,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Frames read without the interface on an HDR display** (`Renderer::readFrame(done, false)`, and the videos agents make with a camera
+  of their own while playing) all showed the last picture that had the interface. Test: `render.read_frame`.
 - **A copied or moved project** built the code of the folder it came from, as its build files still pointed there. It is now
   configured anew. Test: `code` in `tools/test_editor.py`.
 - The first plants placed by hand on a terrain are saved with the scene and can be undone. Test: `editor.scripted_terrain`.

@@ -49,8 +49,10 @@ TB_TEST(LogHistory, "core.log_history", "log::history: the newest lines with num
 /// The frame as the window shows it, and a photo, handed over in memory; the same time for every frame.
 class ReadFrame : public Test {
     std::shared_ptr<std::optional<ve::FramePixels>> m_got = std::make_shared<std::optional<ve::FramePixels>>();
-    int m_step = 0, m_waited = 0;
+    int m_step = 0, m_waited = 0, m_reads = 0;
     float m_time = 0.0f, m_before = 0.0f;
+    bool m_hdr = false; // the setting before
+    uint64_t m_from = 0;
 
     void setup(Context& ctx) override
     {
@@ -92,12 +94,36 @@ class ReadFrame : public Test {
         case 4:
             ctx.check("every frame takes the time that was set", std::abs(engine.time().time - m_time - 0.125f) < 1e-3f && engine.fixedFrameTime() == 0.125f, fmt(engine.time().time - m_time, 4));
             engine.setFixedFrameTime(m_before);
+            m_hdr = r.settings().hdrOutput;
+            r.settings().hdrOutput = true; // (the picture takes one more pass to the display)
+            m_from = ctx.frame();
+            break;
+        case 5:
+            if (ctx.frame() < m_from + 5) { --m_step; break; }
+            r.readFrame(taker(), false);
+            break;
+        case 6:
+            if (!*m_got && ++m_waited < 200) { --m_step; break; }
+            ctx.check("without the interface, in HDR", *m_got && redInTheMiddle(**m_got), r.hdrStatus());
+            ctx.lookAt({0.0f, 1.0f, 4.0f}, {0.0f, 1.0f, 8.0f});
+            r.readFrame(taker(), false);
+            m_reads = 0;
+            break;
+        case 7: // (every frame is read, as for a video: none in between draws the interface)
+            if (!*m_got && ++m_waited < 200) { --m_step; break; }
+            if (++m_reads < 15) {
+                r.readFrame(taker(), false);
+                --m_step;
+                break;
+            }
+            ctx.check("... each one as it is then", *m_got && !(*m_got)->rgba.empty() && !redInTheMiddle(**m_got));
+            r.settings().hdrOutput = m_hdr;
             ctx.pass();
             break;
         }
     }
 };
-TB_TEST(ReadFrame, "render.read_frame", "Renderer::readFrame and photos in memory: size and colours; Engine::setFixedFrameTime");
+TB_TEST(ReadFrame, "render.read_frame", "Renderer::readFrame and photos in memory: size and colours, without the interface in HDR; Engine::setFixedFrameTime");
 
 /// Several changes as one step; the view; picking without the mouse.
 class Scripted : public Test {

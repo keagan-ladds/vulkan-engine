@@ -226,6 +226,8 @@ public:
     /// otherwise only draw the UI: work the world's streaming relies on
     /// (instance uploads) and the UI itself.
     bool runsWhileLoading = false;
+    /// Also runs in frames that leave out later stages (RenderGraph::maxStage): what brings the picture to the display.
+    bool finishesPicture = false;
     float gpuTimeMs = 0.0f;     ///< measured with GPU timestamps, smoothed (shown in the F1 overlay)
     float lastGpuTimeMs = 0.0f; ///< the latest raw measurement (benchmarks)
 
@@ -326,7 +328,7 @@ public:
     /// Passes that got a timestamp pair in the last execute(), in query order
     /// (pair i = queries 2i, 2i+1; never more than the pool's capacity).
     const std::vector<RenderPass*>& lastTimed() const { return m_timed; }
-    /// Passes at this stage or later are skipped (photo capture leaves out the UI).
+    /// Passes at this stage or later are skipped (photos and frames read without the interface leave it out), except those with finishesPicture.
     int maxStage = 1 << 30;
     /// Loading-screen frames: only passes with runsWhileLoading.
     bool loadingFrame = false;

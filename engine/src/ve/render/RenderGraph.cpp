@@ -405,7 +405,7 @@ void RenderGraph::prepare(FrameData& frame)
 {
     for (auto& p : m_passes) {
         m_creator = p->m_sequence; // (some make their textures when they first need them)
-        if (p->enabled && int(p->stage()) < maxStage && (!loadingFrame || p->runsWhileLoading)) p->prepare(frame);
+        if (p->enabled && (int(p->stage()) < maxStage || p->finishesPicture) && (!loadingFrame || p->runsWhileLoading)) p->prepare(frame);
     }
     m_creator = 0;
 }
@@ -415,7 +415,7 @@ void RenderGraph::execute(RenderContext& ctx)
     m_timed.clear();
     PassBuilder builder(*this);
     for (auto& pass : m_passes) {
-        if (!pass->enabled || int(pass->stage()) >= maxStage || (loadingFrame && !pass->runsWhileLoading)) continue;
+        if (!pass->enabled || (int(pass->stage()) >= maxStage && !pass->finishesPicture) || (loadingFrame && !pass->runsWhileLoading)) continue;
         m_creator = pass->m_sequence;
         builder.usages.clear(); // one builder for all passes: its vector keeps its capacity
         pass->declare(builder);

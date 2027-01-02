@@ -335,7 +335,7 @@ private:
 /// colour into the display's signal, after the interface. Does nothing otherwise.
 class DisplayEncodePass : public RenderPass {
 public:
-    DisplayEncodePass() : RenderPass("Display signal", RenderStage::Overlay, (1 << 20) - 1) { runsWhileLoading = true; }
+    DisplayEncodePass() : RenderPass("Display signal", RenderStage::Overlay, (1 << 20) - 1) { runsWhileLoading = finishesPicture = true; }
     ~DisplayEncodePass() override;
     void declare(PassBuilder& builder) override;
     void execute(RenderContext& ctx) override;

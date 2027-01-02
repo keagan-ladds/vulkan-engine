@@ -158,7 +158,7 @@ Json makeTools()
 
     // --- Playing and looking ----------------------------------------------------------------
     add(tool("play", "Play", Does::Changes,
-             "Starts and stops the game. start plays in the editor's view with the scene as it is now, and stop puts everything back. standalone plays in a window and a process of its own (scene tools don't see into it). pause holds the game, step lets it go on for some frames. speed 0.1 to 10 slows it down or up.",
+             "Starts and stops the game. start plays in the editor's view with the scene as it is now, and stop puts the scene back: its objects and their fields. What the game's code keeps elsewhere (statics, members that aren't fields) stays as it is. standalone plays in a window and a process of its own (scene tools don't see into it). pause holds the game, step lets it go on for some frames. speed 0.1 to 10 slows it down or up.",
              R"j({"action": {"type": "string", "enum": ["start", "stop", "standalone", "pause", "resume", "step"]},
                  "frames": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "step (default 1)"}, "speed": {"type": "number", "minimum": 0.1, "maximum": 10}})j"));
     add(tool("input", "Send input to the game", Does::Changes,
