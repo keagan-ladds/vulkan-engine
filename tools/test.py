@@ -11,7 +11,7 @@
     python3 tools/test.py --dry-run       # print what it would run
 
 Tiers:
-  0  builds the testbed, check_layering.py, check_docs.py --changed      (about a minute)
+  0  builds the testbed, check_layering.py, check_pins.py, check_docs.py --changed (about a minute)
   1  tier 0, then the testbed tests the changed paths touch, and tools/test_editor.py
      if they touch the editor                                            (seconds to minutes)
   2  tier 0, the whole testbed, tools/test_editor.py                     (before a merge)
@@ -242,6 +242,7 @@ def main():
             print("build failed: stopping")
             return 1
         results.append(("layering", *run("layering", [sys.executable, "tools/check_layering.py"], ROOT, env, 600, log_dir, args.dry_run)[:2]))
+        results.append(("pins", *run("pins", [sys.executable, "tools/check_pins.py"], ROOT, env, 600, log_dir, args.dry_run)[:2]))
         docs_cmd = [sys.executable, "tools/check_docs.py", "--changed"] + (["--base", args.base] if args.base else [])
         if shutil.which("doxygen"):
             results.append(("docs", *run("docs", docs_cmd, ROOT, env, 600, log_dir, args.dry_run)[:2]))

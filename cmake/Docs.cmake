@@ -19,7 +19,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(doxygen_awesome
     GIT_REPOSITORY https://github.com/jothepro/doxygen-awesome-css.git
-    GIT_TAG v2.3.4
+    GIT_TAG 568f56cde6ac78b6dfcc14acd380b2e745c301ea # v2.3.4
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR _none)
 FetchContent_MakeAvailable(doxygen_awesome)

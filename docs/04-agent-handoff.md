@@ -84,7 +84,7 @@ whole branch) and exits 1 if anything failed. Logs go to `build/test-logs/`.
 
 | Tier | What runs | Time |
 |---|---|---|
-| 0 `--tier 0` | build (testbed, veworld), `check_layering.py`, `check_docs.py --changed` | about a minute |
+| 0 `--tier 0` | build (testbed, veworld), `check_layering.py`, `check_pins.py`, `check_docs.py --changed` | about a minute |
 | 1 (default) | tier 0 + the testbed tests the change touches (`--all`: all of them) + the editor's checks if it touches the editor | 1-3 minutes |
 | 2 `--tier 2` | tier 0 + the whole testbed + the editor's checks | a few minutes on a GPU |
 
@@ -208,6 +208,11 @@ north (-Z), 90 looks west (-X).
   The editor can delete or replace any object; a stored raw pointer then
   dangles, and even `isDestroyed()` reads freed memory. Resolve with
   `ref.get(scene())` where you use it (O(1)).
+- **Downloads are pinned to exact content**: `python3 tools/check_pins.py`. A library in CMake
+  has a `URL_HASH SHA256=` or a full commit as `GIT_TAG`; a GitHub action is used at a commit; the
+  Windows build's Vulkan SDK and `aqtinstall` have SHA-256 hashes. Change a version and its hash together.
+  The Windows build's summary gives the SHA-256 of the engine package to compare a download with
+  (`Get-FileHash`), and `SHA256SUMS` in the package lists its files.
 - **Includes follow the module layering**: `python3 tools/check_layering.py`
   must pass. Need something from a higher module? Add an extension point
   (a registration or callback the composition root wires up), don't include it.

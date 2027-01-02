@@ -8,7 +8,10 @@
 #                                     from source, statically: nothing to install)
 #   glm                              (fetched if not installed)
 #
-# Fetched automatically at configure time (pinned versions):
+# Fetched automatically at configure time. Each is pinned to exact content, by
+# the SHA-256 of its archive or by its git commit (a tag can be moved), so a
+# changed download stops the build; tools/check_pins.py checks that they all are.
+# To update one, change the version and the hash or commit together:
 #   Vulkan Memory Allocator, Dear ImGui, cgltf, stb, miniaudio, nlohmann/json,
 #   Jolt, meshoptimizer, Recast/Detour, ENet
 #
@@ -42,7 +45,7 @@ if(NOT SDL2_FOUND)
     set(SDL_STATIC_PIC ON CACHE BOOL "" FORCE)
     FetchContent_Declare(SDL2
         GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-        GIT_TAG release-2.30.9
+        GIT_TAG c98c4fbff6d8f3016a3ce6685bf8f43433c3efcc # release-2.30.9
         GIT_SHALLOW TRUE
         SYSTEM)
     FetchContent_MakeAvailable(SDL2)
@@ -55,33 +58,40 @@ find_package(glm CONFIG QUIET)
 if(NOT glm_FOUND)
     FetchContent_Declare(glm
         URL https://github.com/g-truc/glm/archive/refs/tags/1.0.1.tar.gz
+        URL_HASH SHA256=9f3174561fd26904b23f0db5e560971cbf9b3cbda0b280f04d5c379d03bf234c
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
     FetchContent_MakeAvailable(glm)
 endif()
 
 FetchContent_Declare(vma
     URL https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.1.0.tar.gz
+    URL_HASH SHA256=ae134ecc37c55634f108e926f85d5d887b670360e77cd107affaf3a9539595f2
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR _none)
 FetchContent_Declare(imgui
     URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.9b.tar.gz
+    URL_HASH SHA256=8e1bbc76c71d74fef2fb85db7e7ca8eba13d6a86623c54992b60162db554ffdb
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR _none)
 FetchContent_Declare(cgltf
     URL https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.14.tar.gz
+    URL_HASH SHA256=2f3c97a6b989943f50e7d7f228688f6558fe37b1411c13a350e3560d061707d8
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR _none)
 FetchContent_Declare(stb
     URL https://github.com/nothings/stb/archive/f0569113c93ad095470c54bf34a17b36646bbbb5.tar.gz
+    URL_HASH SHA256=4d05c96640ae3a8cbdafdad8d344b50ce610802f78aee80154acdb8e266282e0
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR _none)
 FetchContent_Declare(miniaudio
     URL https://github.com/mackron/miniaudio/archive/refs/tags/0.11.21.tar.gz
+    URL_HASH SHA256=6afb5c231613d2fab4f1c668b7243ff9a7d6d78a7f5a2692c133f026fe508506
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR _none)
 
 FetchContent_Declare(nlohmann_json   # JSON for scene files / editor
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SYSTEM)
 set(JSON_BuildTests OFF CACHE INTERNAL "")
@@ -120,6 +130,7 @@ foreach(opt USE_AVX USE_AVX2 USE_AVX512 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD)
 endforeach()
 FetchContent_Declare(jolt
     URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.2.0.tar.gz
+    URL_HASH SHA256=f478afe3050c885e21403748e10ab18e3e8df8b0982c540e75f1e078ef8b2c88
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR Build
     SYSTEM)                       # treat Jolt headers as system headers (no warnings from them)
@@ -129,6 +140,7 @@ FetchContent_MakeAvailable(jolt)
 # optimisation. Private to ve_engine (used by MeshData::simplified/optimize).
 FetchContent_Declare(meshoptimizer
     URL https://github.com/zeux/meshoptimizer/archive/refs/tags/v0.22.tar.gz
+    URL_HASH SHA256=e296cf0685b6421f84bd8a44d0a3cca82a219500f11c793dfbb6087ec86bb1a3
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SYSTEM)
 FetchContent_MakeAvailable(meshoptimizer)
@@ -142,7 +154,7 @@ set(RECASTNAVIGATION_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(RECASTNAVIGATION_DT_POLYREF64 ON CACHE BOOL "" FORCE)  # big tiled worlds: many tiles x polys
 FetchContent_Declare(recastnavigation
     GIT_REPOSITORY https://github.com/recastnavigation/recastnavigation.git
-    GIT_TAG v1.6.0
+    GIT_TAG 6dc1667f580357e8a2154c28b7867bea7e8ad3a7 # v1.6.0
     GIT_SHALLOW TRUE
     SYSTEM)
 FetchContent_MakeAvailable(recastnavigation)
@@ -158,7 +170,7 @@ endforeach()
 # like Recast (archive downloads are blocked in some sandboxes).
 FetchContent_Declare(enet
     GIT_REPOSITORY https://github.com/lsalzman/enet.git
-    GIT_TAG v1.3.18
+    GIT_TAG 2662c0de09e36f2a2030ccc2c528a3e4c9e8138a # v1.3.18
     GIT_SHALLOW TRUE
     SYSTEM)
 FetchContent_MakeAvailable(enet)
@@ -199,12 +211,12 @@ endif()
 # sources are compiled into one private static library (no upstream CMake).
 FetchContent_Declare(ogg
     GIT_REPOSITORY https://github.com/xiph/ogg.git
-    GIT_TAG v1.3.5
+    GIT_TAG e1774cd77f471443541596e09078e78fdc342e4f # v1.3.5
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR _none)
 FetchContent_Declare(vorbis
     GIT_REPOSITORY https://github.com/xiph/vorbis.git
-    GIT_TAG v1.3.7
+    GIT_TAG 0657aee69dec8508a0011f47f3b69d7538e9d262 # v1.3.7
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR _none)
 FetchContent_MakeAvailable(ogg vorbis)
@@ -236,7 +248,7 @@ endif()
 # the library's C sources are compiled directly (no assembly, single-threaded).
 FetchContent_Declare(zstd
     GIT_REPOSITORY https://github.com/facebook/zstd.git
-    GIT_TAG v1.5.6
+    GIT_TAG 794ea1b0afca0f020f4e57b6732332231fb23c70 # v1.5.6
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR _none)
 FetchContent_MakeAvailable(zstd)

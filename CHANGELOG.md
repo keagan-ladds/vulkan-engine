@@ -175,6 +175,10 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ### Changed
 - **Buffer addresses are always on** (`Device::bufferAddress`; every Vulkan 1.3 device has them).
   `DeviceOptionalExtensions::bufferDeviceAddress` is gone: remove it where you set it.
+- **Everything the build downloads is pinned to exact content**: libraries by SHA-256 or commit, GitHub actions by commit,
+  the Windows build's Vulkan SDK and `aqtinstall` by SHA-256. A download that differs stops the build. The engine package
+  has a `SHA256SUMS`, and the build's summary gives the download's SHA-256. The Windows build uses Vulkan SDK 1.4.363.1
+  (1.3.296.0 can't be downloaded any more). Check: `tools/check_pins.py`.
 - **Particles and fires out of the camera's view aren't drawn**: they no longer cost sorting and vertex work, or take the place of
   nearer ones once there are more than `ParticlePass::kMaxInstances`. New: `ParticlePass::drawn()`, `FirePass::drawn()`. Test:
   `render.effects_in_view`.

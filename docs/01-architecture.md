@@ -56,7 +56,7 @@ The editor and testbed are off by default in that case, and all outputs go to th
 
 **Dependencies**
 - System: Vulkan SDK/headers (1.3), SDL2, glm, `glslc`.
-- Fetched by CMake (pinned): Vulkan Memory Allocator, Dear ImGui, cgltf,
+- Fetched by CMake (pinned by SHA-256 or commit): Vulkan Memory Allocator, Dear ImGui, cgltf,
   stb_image, miniaudio, Jolt Physics 5.2.0 (built with its own CMake, SSE4.2, private to `ve_engine`).
 
 ## 2. Module dependency rules
