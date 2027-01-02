@@ -8,6 +8,8 @@
 #include <ve/audio/Audio.hpp>
 #include <ve/audio/Music.hpp>
 #include <ve/core/Engine.hpp>
+#include <vfx/EffectPlayer.hpp>
+#include <vfx/Vfx.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -332,5 +334,36 @@ class Moods : public Sound {
     }
 };
 TB_TEST(Moods, "audio.music", "MusicSystem: a base mood, and moods pushed over it by priority");
+
+/// An effect file's sound: it goes on for its layer's length, where the effect is.
+class EffectSound : public Sound {
+    bool m_heard = false;
+    void setup(Context& ctx) override
+    {
+        if (!open(ctx)) return;
+        vfx::registerTypes();
+        ve::DataAssets::set("effects/made_by_test_sound.effect", {{"duration", 1.0f}, {"layers", ve::Json::array({{{"type", "Sound"}, {"name", "Hiss"}, {"length", 0.5f},
+                            {"fields", {{"clips", m_file.generic_string()}, {"loop", true}, {"volume", 0.5f}}}}})}});
+        vfx::play("effects/made_by_test_sound.effect", {3.0f, 1.0f, 0.0f});
+    }
+    void update(Context& ctx, float) override
+    {
+        if (ctx.time() < 0.25f || (m_heard && ctx.time() < 0.9f)) return;
+        int playing = 0;
+        glm::vec3 at(0.0f);
+        ve::Engine::get().scene().forEachActive<ve::AudioSource>([&](ve::AudioSource& s) {
+            playing += s.isPlaying() && s.loop && s.volume == 0.5f ? 1 : 0;
+            at = glm::vec3(s.transform().worldMatrix()[3]);
+        });
+        if (!m_heard) {
+            m_heard = true;
+            ctx.check("it is heard where the effect is", playing == 1 && glm::distance(at, glm::vec3(3.0f, 1.0f, 0.0f)) < 0.01f, std::to_string(playing));
+            return;
+        }
+        ctx.check("and ends with its layer", playing == 0, std::to_string(playing));
+        ctx.pass();
+    }
+};
+TB_TEST(EffectSound, "audio.effect_sound", "The sound layer of an effect file");
 
 } // namespace

@@ -114,6 +114,11 @@ private:
             m_form->addHint("No file open.\n\nMaterials, biomes and plants are files that many objects share. Double-click one in the Assets panel, or make one with Assets > New.");
             return;
         }
+        if (document().path().ends_with(".effect")) {
+            m_form->addHint("Effects are edited in the effect editor, a window of its own.");
+            m_form->addButtons({{"Open it there", "Shows it in the effect editor", [this] { m_shell.showEditorOf(document().path()); }}});
+            return;
+        }
         if (document().kind() == Kind::None) return m_form->addHint("This kind of file can't be edited here.");
         if (const std::string about = document().about(); !about.empty()) m_form->addHint(QString::fromStdString(about));
         for (const ve::AssetDocument::Part& part : document().parts()) {
@@ -192,7 +197,7 @@ void addPlants(Shell& shell, Form& form, bool grass, PlantList plants)
     const auto add = [change](const std::string& path) { change([&path](std::vector<ve::BiomePlant>& list) { list.push_back({path, 1.0f}); }); };
     form.addButtons({{grass ? "Add grass..." : "Add a plant...", "From a " + QString::fromStdString(extension) + " file",
                       [&shell, extension, add] {
-                          if (const auto path = pickAsset(&shell, shell.editor(), "Add what grows here", extension)) add(*path);
+                          if (const auto path = pickAsset(&shell, shell, "Add what grows here", extension)) add(*path);
                       }},
                      {"New...", "Makes a new file and adds it", [&shell, extension, add] {
                           const std::string path = askNewAsset(shell, extension);
@@ -272,7 +277,7 @@ void addPlantRules(Shell& shell, Form& form, bool grass, PlantRuleList rules)
     const auto add = [write](const std::string& path) { write(path, [](Plant&) {}); };
     form.addButtons({{grass ? "Add grass..." : "Add a plant...", "One to grow here, or to change: from a " + QString::fromStdString(extension) + " file",
                       [&shell, extension, add] {
-                          if (const auto path = pickAsset(&shell, shell.editor(), "Add what grows here", extension)) add(*path);
+                          if (const auto path = pickAsset(&shell, shell, "Add what grows here", extension)) add(*path);
                       }},
                      {"New...", "Makes a new file and adds it", [&shell, extension, add] {
                           const std::string path = askNewAsset(shell, extension);
@@ -304,7 +309,7 @@ void addAssetEditor(Shell& shell)
     shell.every(0.05, &shell, [&shell, &ed, seen = ed.assetRequests()]() mutable {
         if (ed.assetRequests() == seen) return;
         seen = ed.assetRequests();
-        shell.showPanel("asset");
+        shell.showEditorOf(ed.asset().path());
     });
 }
 

@@ -36,6 +36,7 @@ void main()
     vec3 face = normalize(cross(dFdx(inWorldPos), dFdy(inWorldPos)) + vec3(0.0, 1e-12, 0.0));
     float known = m.textures[2] == VE_INVALID ? 0.75 * (1.0 - smoothstep(6.0, 25.0, distance(inWorldPos, frame.cameraPosition.xyz))) : 0.0;
     color += veGrassSun(m, s, face, known, inTip, inShade, sunShadow);
+    color += veGroundGlow(inWorldPos.xz, veGroundAreas(inWorldPos.xz)) * (1.0 - inTip);
     outColor = vec4(color, 1.0);
     outGBuffer = veGBuffer(N, 0.9);
     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);

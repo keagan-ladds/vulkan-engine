@@ -1,0 +1,192 @@
+{
+  "duration": 3,
+  "loop": true,
+  "controls": [
+    {
+      "name": "density",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "fields": [
+        "Smoke.thickness"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Volume",
+      "name": "Smoke",
+      "enabled": true,
+      "start": 0,
+      "length": 3,
+      "fields": {
+        "shape": "Ball",
+        "sourceSize": [
+          0.35,
+          0.35,
+          0.35
+        ],
+        "offset": [
+          0,
+          0.2,
+          0
+        ],
+        "width": 4,
+        "height": 4,
+        "lasts": 3,
+        "fuel": 0,
+        "heat": 0.05,
+        "smoke": 2.0,
+        "outwards": 1.6,
+        "upwards": 1.2,
+        "smokeFade": 0.12,
+        "rise": 5,
+        "smokeWeight": -0.15,
+        "swirl": 1.0,
+        "thickness": 7,
+        "brightness": 0,
+        "detail": 0.7,
+        "color": [
+          0.62,
+          0.5,
+          0.47
+        ],
+        "reacts": true,
+        "wind": 0.35,
+        "lampLight": 1.0
+      },
+      "modules": []
+    },
+    {
+      "type": "Light",
+      "name": "Flare light",
+      "enabled": true,
+      "start": 0,
+      "length": 3,
+      "fields": {
+        "color": [
+          1,
+          0.07,
+          0.03,
+          1
+        ],
+        "brightness": 60,
+        "brightnessOverTime": 1.0,
+        "range": 12,
+        "flicker": 0.25,
+        "flickerSpeed": 9,
+        "offset": [
+          0,
+          0.3,
+          0
+        ]
+      },
+      "modules": []
+    },
+    {
+      "type": "Sprites",
+      "name": "Flare",
+      "enabled": true,
+      "start": 0,
+      "length": 3,
+      "fields": {
+        "burst": 0,
+        "rate": 70,
+        "life": [
+          0.06,
+          0.12
+        ],
+        "shape": "Point",
+        "offset": [
+          0,
+          0.12,
+          0
+        ],
+        "spread": 20,
+        "speed": [
+          1,
+          2.5
+        ],
+        "weight": 0,
+        "look": "Glow",
+        "picture": "Soft",
+        "size": [
+          0.06,
+          0.12
+        ],
+        "color": [
+          [
+            0,
+            30,
+            7,
+            4,
+            0.8
+          ],
+          [
+            1,
+            14,
+            0.6,
+            0.2,
+            0
+          ]
+        ],
+        "facing": "Motion",
+        "stretch": 0.03
+      },
+      "modules": []
+    },
+    {
+      "type": "Sprites",
+      "name": "Sparks",
+      "enabled": true,
+      "start": 0,
+      "length": 3,
+      "fields": {
+        "burst": 0,
+        "rate": 45,
+        "life": [
+          0.25,
+          0.6
+        ],
+        "shape": "Point",
+        "offset": [
+          0,
+          0.12,
+          0
+        ],
+        "spread": 40,
+        "speed": [
+          1.5,
+          4
+        ],
+        "weight": 1,
+        "drag": 1,
+        "look": "Glow",
+        "picture": "Spark",
+        "size": [
+          0.006,
+          0.014
+        ],
+        "color": [
+          [
+            0,
+            22,
+            6,
+            4,
+            1
+          ],
+          [
+            1,
+            6,
+            0.3,
+            0.1,
+            0
+          ]
+        ],
+        "facing": "Motion",
+        "stretch": 0.02
+      },
+      "modules": []
+    }
+  ]
+}

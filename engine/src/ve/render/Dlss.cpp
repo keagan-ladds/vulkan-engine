@@ -181,7 +181,6 @@ Device::OptionalExtensions Dlss::requiredExtensions()
         return out;
     for (unsigned int i = 0; i < instanceCount; ++i) out.instance.emplace_back(instanceExts[i]);
     for (unsigned int i = 0; i < deviceCount; ++i) out.device.emplace_back(deviceExts[i]);
-    out.bufferDeviceAddress = true;
     // Frame Generation says itself what it needs, once the GPU is known.
     out.beforeDeviceCreate = [](VkInstance instance, VkPhysicalDevice gpu, std::vector<std::string>& extensions, void**) {
         const std::wstring dir = executableDirectory().wstring();

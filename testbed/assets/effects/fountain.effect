@@ -1,0 +1,58 @@
+{
+  "duration": 1.0,
+  "loop": true,
+  "controls": [
+    {
+      "name": "flow",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 3.0,
+      "fields": [
+        "Water.rate"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Sprites",
+      "name": "Water",
+      "start": 0.0,
+      "length": 1.0,
+      "fields": {
+        "burst": 0,
+        "rate": 120,
+        "life": [
+          0.8,
+          1.2
+        ],
+        "spread": 12,
+        "speed": [
+          3.5,
+          4.5
+        ],
+        "look": "Liquid",
+        "size": [
+          0.03,
+          0.07
+        ],
+        "color": [
+          0.55,
+          0.62,
+          0.66,
+          0.6
+        ],
+        "facing": "Motion",
+        "stretch": 0.03,
+        "roughness": 0.05
+      },
+      "modules": [
+        {
+          "type": "Collision",
+          "fields": {
+            "hit": "Die"
+          }
+        }
+      ]
+    }
+  ]
+}

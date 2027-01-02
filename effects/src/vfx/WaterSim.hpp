@@ -15,7 +15,7 @@
 //   - a damped 2D wave equation on the height (r) with last step's height (g);
 //   - everything carried along by the river's flow (semi-Lagrangian: each
 //     texel reads where its water was a step ago), from a 32^2 flow grid per
-//     cascade filled from Terrain::water() when the window has moved;
+//     cascade filled from ve::waterAt() when the window has moved;
 //     on land (the grid's wet flag) waves die out quickly: shores absorb;
 //   - the impulses pushed in (first step of a frame) and foam (b) added,
 //     which then decays over seconds.
@@ -42,6 +42,7 @@
 #include <memory>
 
 namespace ve {
+class Scene;
 class TerrainData;
 }
 
@@ -103,7 +104,7 @@ private:
         float pendingSize = 0.0f;     ///< ...this wide
     };
     void createTextures();
-    void fillFlow(int index, const ve::TerrainData& td, glm::vec2 centre, float size, uint16_t* out) const;
+    void fillFlow(const ve::Scene& scene, glm::vec2 centre, float size, uint16_t* out) const;
 
     ve::WaterSimSettings m_settings;  ///< what the textures were made for
     bool m_active = false;            ///< simulate this frame (prepare)
@@ -117,6 +118,7 @@ private:
     uint32_t m_slot = 0;
     ve::PipelineHandle m_pipeline;
     std::shared_ptr<const ve::TerrainData> m_flowData; ///< the snapshot the flow grids came from
+    uint32_t m_flowPlanes = ~0u;      ///< ...and the state of the water planes
     float m_flowMs = 0.0f;            ///< the last flow grid fill (CPU)
 };
 

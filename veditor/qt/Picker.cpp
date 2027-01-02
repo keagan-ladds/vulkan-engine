@@ -1,16 +1,19 @@
 #include "Picker.hpp"
 
+#include "Fields.hpp"
 #include "Theme.hpp"
-
-#include <ve/editor/Editor.hpp>
 
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace veditor {
 
@@ -82,14 +85,30 @@ std::optional<int> pick(QWidget* parent, const QString& title, const std::vector
     return list->currentItem()->data(Qt::UserRole).toInt();
 }
 
-std::optional<std::string> pickAsset(QWidget* parent, ve::Editor& editor, const QString& title, const std::string& extensions, const std::string& current, const std::string& under)
+std::optional<std::string> pickAsset(QWidget* parent, FieldHost& host, const QString& title, const std::string& extensions, const std::string& current, const std::string& under)
 {
-    std::vector<std::string> paths = editor.listAssets(extensions);
+    std::vector<std::string> paths = host.assetsOf(extensions);
     std::erase_if(paths, [&](const std::string& p) { return p.rfind(under, 0) != 0; });
     std::vector<Choice> choices;
     for (const std::string& p : paths) choices.push_back({QString::fromStdString(p), {}});
     const auto chosen = pick(parent, title, choices, QString::fromStdString(current));
     return chosen ? std::optional(paths[size_t(*chosen)]) : std::nullopt;
+}
+
+std::string askAssetFile(QWidget* parent, const std::filesystem::path& assets, const QString& title, const std::string& suggested, const std::string& folder, const std::string& extension)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(assets / folder, ec);
+    const QString ending = QString::fromStdString(extension);
+    QString file = QFileDialog::getSaveFileName(parent, title, QString::fromStdWString((assets / std::filesystem::path(suggested)).wstring()), "Files (*" + ending + ")");
+    if (file.isEmpty()) return {};
+    if (!file.endsWith(ending, Qt::CaseInsensitive)) file += ending;
+    const std::string path = std::filesystem::relative(file.toStdWString(), assets, ec).generic_string();
+    if (ec || path.rfind("..", 0) == 0 || (!folder.empty() && path.rfind(folder + "/", 0) != 0)) {
+        QMessageBox::warning(parent, title, "It has to be in the project's assets" + QString::fromStdString(folder.empty() ? folder : "/" + folder) + " folder.");
+        return {};
+    }
+    return path;
 }
 
 } // namespace veditor

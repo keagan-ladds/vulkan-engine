@@ -31,7 +31,7 @@ lists what changed.
 | `effects/` | `ve_effects`, the optional visual effects |
 | `worldgen/` | the world builder: `ve_worldgen` and its command line, `veworld` |
 | `editor/` | `ve_editor`, the scene editing that the editor program is built on |
-| `veditor/` | `veditor`, the desktop editor, and `veplayer`, which runs a game project |
+| `veditor/` | `veditor`, the desktop editor, `vfxeditor`, the one for effects, and `veplayer`, which runs a game project |
 | `testbed/` | the engine's tests, one feature at a time |
 | `templates/game/` | a starting point for a new game |
 | `tools/` | test runner, checks and asset scripts |

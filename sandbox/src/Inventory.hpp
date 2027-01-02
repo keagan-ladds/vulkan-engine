@@ -24,6 +24,7 @@ namespace savanna {
 struct ItemType {
     std::string id, name, description;
     int maxStack = 50;
+    bool held = false; // can be taken in hand (Player::equip)
     std::shared_ptr<ve::Texture> icon; // baked on first use
 };
 const ItemType* itemType(const std::string& id);

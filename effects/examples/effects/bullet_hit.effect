@@ -1,0 +1,208 @@
+{
+  "duration": 1.2,
+  "loop": false,
+  "controls": [],
+  "layers": [
+    {
+      "type": "Sprites",
+      "name": "Puff",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 20,
+        "life": [
+          0.35,
+          0.9
+        ],
+        "spread": 28,
+        "speed": [
+          0.6,
+          3.4
+        ],
+        "weight": 0.05,
+        "drag": 5,
+        "look": "Lit",
+        "picture": "Smoke",
+        "size": [
+          0.15000000000000002,
+          0.30000000000000004
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.25
+          ],
+          [
+            0.25,
+            0.8
+          ],
+          [
+            1,
+            1.7
+          ]
+        ],
+        "color": [
+          [
+            0,
+            0.52,
+            0.47,
+            0.4,
+            0.55
+          ],
+          [
+            0.3,
+            0.5,
+            0.45,
+            0.39,
+            0.35
+          ],
+          [
+            1,
+            0.5,
+            0.45,
+            0.4,
+            0
+          ]
+        ],
+        "spin": 60,
+        "softness": 0.06,
+        "seeThrough": 0.7
+      },
+      "modules": []
+    },
+    {
+      "type": "Sprites",
+      "name": "Chips",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 18,
+        "life": [
+          0.5,
+          1.1
+        ],
+        "spread": 50,
+        "speed": [
+          1.5,
+          5.5
+        ],
+        "drag": 0.3,
+        "look": "Lit",
+        "picture": "Splat",
+        "size": [
+          0.012,
+          0.035
+        ],
+        "color": [
+          [
+            0,
+            0.34,
+            0.3,
+            0.25,
+            1
+          ],
+          [
+            0.6,
+            0.34,
+            0.3,
+            0.25,
+            1
+          ],
+          [
+            1,
+            0.34,
+            0.3,
+            0.25,
+            0
+          ]
+        ],
+        "facing": "Tumbling",
+        "spin": 900,
+        "softness": 0.005,
+        "seeThrough": 0.05
+      },
+      "modules": [
+        {
+          "type": "Collision",
+          "enabled": true,
+          "fields": {
+            "hit": "Bounce",
+            "bounce": 0.3,
+            "friction": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "type": "Sprites",
+      "name": "Sparks",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 10,
+        "life": [
+          0.08,
+          0.25
+        ],
+        "spread": 60,
+        "speed": [
+          4,
+          12
+        ],
+        "drag": 2,
+        "picture": "Spark",
+        "size": [
+          0.006,
+          0.012
+        ],
+        "color": [
+          [
+            0,
+            16,
+            10,
+            5,
+            1
+          ],
+          [
+            1,
+            5,
+            1,
+            0.1,
+            0
+          ]
+        ],
+        "facing": "Motion",
+        "stretch": 0.015,
+        "softness": 0.005
+      },
+      "modules": []
+    },
+    {
+      "type": "Mark",
+      "name": "Hole",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "picture": "Burn",
+        "size": [
+          0.06,
+          0.09
+        ],
+        "color": [
+          0.012,
+          0.011,
+          0.01,
+          0.95
+        ],
+        "roughness": 0.95,
+        "stays": 60,
+        "distance": 0.4
+      },
+      "modules": []
+    }
+  ]
+}

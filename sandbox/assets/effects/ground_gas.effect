@@ -1,0 +1,188 @@
+{
+  "duration": 4,
+  "loop": true,
+  "controls": [
+    {
+      "name": "thick",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "fields": [
+        "Gas.rate"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Sprites",
+      "name": "Gas",
+      "enabled": true,
+      "start": 0,
+      "length": 4,
+      "fields": {
+        "burst": 0,
+        "rate": 1.1,
+        "life": [
+          3.5,
+          6
+        ],
+        "shape": "Point",
+        "offset": [
+          0,
+          0.45,
+          0
+        ],
+        "direction": [
+          0,
+          1,
+          0
+        ],
+        "spread": 85,
+        "speed": [
+          0.1,
+          0.45
+        ],
+        "weight": 0.0,
+        "drag": 0.6,
+        "look": "Lit",
+        "picture": "Smoke",
+        "size": [
+          1.6,
+          2.8
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.6
+          ],
+          [
+            1,
+            1.5
+          ]
+        ],
+        "spin": 10,
+        "color": [
+          [
+            0,
+            0.35,
+            0.55,
+            0.08,
+            0
+          ],
+          [
+            0.25,
+            0.35,
+            0.55,
+            0.08,
+            0.28
+          ],
+          [
+            0.7,
+            0.42,
+            0.6,
+            0.12,
+            0.2
+          ],
+          [
+            1,
+            0.45,
+            0.6,
+            0.15,
+            0
+          ]
+        ],
+        "seeThrough": 0.75,
+        "softness": 0.9
+      },
+      "modules": [
+        {
+          "type": "Wind",
+          "enabled": true,
+          "fields": {
+            "amount": 0.12,
+            "grip": 0.5
+          }
+        },
+        {
+          "type": "Turbulence",
+          "enabled": true,
+          "fields": {
+            "strength": 0.5,
+            "size": 3,
+            "change": 0.25
+          }
+        }
+      ]
+    },
+    {
+      "type": "Sprites",
+      "name": "Bubbles",
+      "enabled": true,
+      "start": 0,
+      "length": 4,
+      "fields": {
+        "burst": 0,
+        "rate": 1.2,
+        "life": [
+          0.8,
+          1.8
+        ],
+        "shape": "Point",
+        "direction": [
+          0,
+          1,
+          0
+        ],
+        "spread": 15,
+        "speed": [
+          0.3,
+          0.8
+        ],
+        "look": "Glow",
+        "picture": "Ring",
+        "size": [
+          0.03,
+          0.08
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.3
+          ],
+          [
+            0.9,
+            1
+          ],
+          [
+            1,
+            1.6
+          ]
+        ],
+        "color": [
+          [
+            0,
+            0.5,
+            1.0,
+            0.1,
+            0
+          ],
+          [
+            0.2,
+            0.5,
+            1.0,
+            0.1,
+            0.8
+          ],
+          [
+            1,
+            0.5,
+            1.0,
+            0.1,
+            0
+          ]
+        ]
+      },
+      "modules": []
+    }
+  ]
+}

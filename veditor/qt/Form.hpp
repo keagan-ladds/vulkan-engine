@@ -72,7 +72,7 @@ struct FormValue {
 /// A scrolling page of values that aren't an object's: a project's settings, an asset's.
 class Form : public QWidget {
 public:
-    explicit Form(Shell& shell);
+    explicit Form(FieldHost& host);
     std::function<void()> onDone; ///< An edit is finished (the mouse is up, Enter): save, apply.
 
     /// Removes everything.
@@ -120,7 +120,7 @@ private:
     };
     QWidget* makeButton(FormButton button, bool small);
 
-    Shell& m_shell;
+    FieldHost& m_host;
     QVBoxLayout* m_outer;
     QWidget* m_page = nullptr;
     QVBoxLayout* m_layout = nullptr;

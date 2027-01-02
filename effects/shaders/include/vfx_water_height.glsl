@@ -4,6 +4,7 @@
 // agree. Any stage. Needs vfx.glsl first.
 #ifndef VFX_WATER_HEIGHT_GLSL
 #define VFX_WATER_HEIGHT_GLSL
+#include "vfx_wake.glsl"
 
 // The wind's small waves at `p` (world xz times the look's rippleScale):
 // 0..1, drifting with the wind. river.frag tilts its normal by this
@@ -17,8 +18,7 @@ float vfxWindWaves(vec2 p)
 
 // The ripple simulation's height (m, relative to the still surface) at world
 // xz `p`: the finest cascade holding the point, blended into the next over
-// the outer 10 % of each window, as vfxWaterSim does. 0 where nothing is
-// simulated.
+// the outer 10 % of each window, as vfxWaterSim does. Plus the wakes of hulls (vfx_wake.glsl).
 float vfxWaterSimHeight(vec2 p)
 {
     int count = int(VFX_WATER_SIM.y + 0.5);
@@ -34,7 +34,7 @@ float vfxWaterSimHeight(vec2 p)
         if (edge <= 0.0) continue;
         acc = mix(acc, veSampleLod(uint(tex + 0.5), uv, 0.0).r, smoothstep(0.0, 0.1, edge));
     }
-    return clamp(acc, -0.6, 0.6);
+    return clamp(acc, -0.6, 0.6) + vfxWakeMap(p).x;
 }
 
 // How far the surface stands above (+) or below the still water at world xz

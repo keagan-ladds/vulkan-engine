@@ -73,7 +73,7 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     uvec4 lightCounts;     // dir, point, cascades, flags (1 = tint by shadow cascade, 2 = veSampleGrad filters anisotropically itself)
     vec4 shadowParams;     // normal bias (texels), pcf radius (texels), dir res, point res
     uvec4 builtinTextures; // SceneDepth, SceneColor, SceneNormal, sky environment map (VE_INVALID = none; veSkyEnvironment)
-    vec4 globalParams[8];
+    vec4 globalParams[16];
     vec4 jitter;           // xy = how far the sub-pixel camera jitter moved the image, in UV units (TAA, photo mode), z = material texture LOD bias
     vec4 outputSize;       // output size (post-processing, backbuffer): w, h, 1/w, 1/h
     vec4 grassBenders[VE_MAX_GRASS_BENDERS]; // xyz = position (feet), w = radius (0 = unused)
@@ -89,6 +89,12 @@ layout(set = 0, binding = 0, std140) uniform VeFrameGlobals {
     uvec4 lightVisibility;     // LightVisibilityPass's textures: sun (x), sky and bounce (y), their depth (z), the first four lamps that cast shadows (w)
     uvec4 lampVisibility;      // x = its texture of the other ray-traced lamps' shadows (VE_INVALID = none this frame: veLampSlot in ve_lighting.glsl), y = indices of the first four (8 bits each), z = how many
     vec4 display;              // x = how many times brighter than white the display goes (1 = SDR; ve_display.glsl), y = scene white / interface white, z = 1: HDR display
+    vec4 sunFilter[3];         // what thins the sun's light on its way (smoke): world position (xyz, 1) -> the map's u, v, metres along the light (veSunFilter)
+    vec4 groundTint[4];        // what areas do to the ground's look (veGroundLook): rgb = a colour, w = how much of it
+    vec4 groundGlow[4];        // rgb = light it gives off, w = how high grass stands
+    vec4 groundLookWindow;     // xy = the middle of the map (world x, z), z = its width (m)
+    uvec4 groundLookMap;       // x = the map (VE_INVALID = none): one area's strength per channel, 1 m a texel, wrapped around
+    uvec4 sunFilterMap;        // x = the map (VE_INVALID = none): optical depth, where along the light its middle is, half its depth (m)
 } frame;
 
 struct VeDirectionalLight {
@@ -151,7 +157,7 @@ layout(set = 0, binding = 3) uniform sampler2DArrayShadow veDirShadowMap;
 layout(set = 0, binding = 4) uniform samplerCubeArrayShadow vePointShadowMap;
 // veDirShadowMap's layers as plain depths (nearest texel, no comparison): for
 // what needs the depth itself, like the height of the ground in the top-down
-// layer (veTopHeight in ve_lighting.glsl).
+// layer (veTopHeight in ve_indoors.glsl).
 layout(set = 0, binding = 17) uniform sampler2DArray veDirShadowDepth;
 
 // Bindless textures. The same descriptor array is visible through several

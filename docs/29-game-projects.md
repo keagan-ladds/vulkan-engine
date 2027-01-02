@@ -252,12 +252,13 @@ VE_GAME_MODULE(MyGame)
 | Program | What it is |
 |---|---|
 | `veditor` | The editor (section 6a). Opens a project folder, or shows New / Open / Recent. Links `ve.dll` and Qt 6. |
+| `vfxeditor` | The effect editor ([31-effect-files.md](31-effect-files.md)): one effect file on a small stage. `veditor` starts it when an effect is opened. Links `ve.dll` and Qt 6. |
 | `veplayer` | Runs a project's game: used by Play, and to test without the editor. Links `ve.dll`. |
 | `MyGame.exe` | The shipped game: a small generated `main`, the game's code and the engine's static libraries. |
 | `testbed` | The engine's tests, static. The `editor.*` ones use `ve_editor` without a window around it. |
 
 The editor (`ve_editor`) is only in `veditor` (and the testbed): neither `ve.dll`,
-`veplayer` nor a packaged game has it.
+`veplayer`, `vfxeditor` nor a packaged game has it.
 
 `ve.dll` is linked from the same object files as the static library, so the
 engine isn't compiled twice. It carries the engine **and** effects.
@@ -280,7 +281,8 @@ window settings are fixed when the `Engine` starts.
 Qt owns the window and the main loop; the engine draws into a window of its own
 inside it (`Viewport`, a `ve::WindowHost`) and gets its keyboard and mouse from it.
 Opening projects, building code, Play and packaging are in `veditor/src`, which knows
-nothing of Qt. Decision: D49.
+nothing of Qt. Decision: D49. The effect editor (`veditor/vfx/`) is a second program made of the same value
+widgets, which know their program only as a `FieldHost`. Decision: D58.
 
 | What | State |
 |---|---|
@@ -483,7 +485,7 @@ reloading is in it. Judge speed there, not in Play.
 **Tests:** `testbed --test "project.*"` (project file, placeholders, a module's
 types replacing the old ones, guarded hooks, video settings) and `core.process`;
 `tools/test_editor.py` runs the real editor on projects in a temporary folder:
-`edit`, `settings`, `hub`, and with an MSVC build `code` (build, error, reloads), `faults`,
+`edit`, `settings`, `hub`, `panels`, `effects` (opening and placing them, and the effect editor), and with an MSVC build `code` (build, error, reloads), `faults`,
 `play` (containment, recovery, safe start), `project` (opened and played as a user does) and `package`.
 
 ## 12. What was settled

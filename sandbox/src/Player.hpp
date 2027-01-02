@@ -66,6 +66,14 @@ public:
     // What Q / right mouse throws.
     void setThrowable(std::shared_ptr<ve::Mesh> mesh, std::shared_ptr<ve::Material> material, ve::Collider collider);
     void throwRock();
+    static constexpr int kHotbarSlots = 8; ///< the inventory's first row: keys 1-8
+    /// Takes what is in a hotbar slot in hand, or puts it away if it is there already. Only some items can be held (ItemType::held).
+    void equip(int slot);
+    int heldSlot() const { return m_held; } ///< the hotbar slot of what is in hand, -1 = nothing
+    /// Throws the grenade in hand. @return false if there is none, or the last throw was a moment ago
+    bool throwHeld();
+    /// An outside push (m/s, world): an explosion. Flying and driving it does nothing.
+    void push(const glm::vec3& velocity);
     // V / gamepad left shoulder: a "shot" along the view: NPCs within kGunshotRange hear
     // it, an NPC it hits takes kShotDamage (and holds a grudge), and it leaves a bullet-hole
     // decal (ve::DecalSystem) on whatever static surface it hits. Returns whether it hit.
@@ -122,6 +130,10 @@ private:
     glm::vec3 m_walkVelocity{0.0f};
     float m_yaw = 0.0f, m_pitch = 0.0f;
     bool m_jumpRequested = false;
+    int m_held = -1;               // equip()
+    float m_sinceThrow = 10.0f;    // seconds
+    ve::ObjectRef<> m_heldVisual;  // in the hand: a child of the head
+    void updateHeld();
     bool m_fly = false;
     bool m_exhausted = false;      // stamina ran out: no sprinting until it recovers a bit
     float m_sinceStamina = 10.0f;  // seconds since stamina was used
@@ -147,6 +159,7 @@ private:
 
     ve::Decal m_bulletHole; // (textures loaded on the first shot)
     int m_testShots = 0;    // SAVANNA_SHOOT
+    bool m_testGrenade = false; // SAVANNA_GRENADE=1: picks the scene's grenades up, holds one and throws it
     std::shared_ptr<ve::Mesh> m_rockMesh;
     std::shared_ptr<ve::Material> m_rockMaterial;
     ve::Collider m_rockCollider;

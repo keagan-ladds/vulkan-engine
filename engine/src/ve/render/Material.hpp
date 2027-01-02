@@ -480,7 +480,7 @@ public:
     ///        ~0.02-0.05 for trees: a 10 m tree moves 0.2-0.5 m in 10 m/s)
     /// @param flutter metres of quick small shaking per m/s at `height` (leaves; ~0.002-0.01)
     /// @param height metres above the origin where the sway is `sway` (<= 0: 10)
-    /// @param windSlot frame.globalParams index holding the wind (0..7)
+    /// @param windSlot frame.globalParams index holding the wind (0..15)
     StandardMaterial& setWind(float sway, float flutter = 0.0f, float height = 10.0f, uint32_t windSlot = 0);
     /// This material with a wind of its own, for one use of a material that
     /// others share (a plant whose neighbours are taller, or sway less). The

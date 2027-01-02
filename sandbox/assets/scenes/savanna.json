@@ -3280,6 +3280,33 @@
     },
     {
       "active": true,
+      "components": [],
+      "fields": {
+        "count": 5
+      },
+      "id": "9e1ade0c0a5e0001",
+      "name": "GrenadePickup",
+      "position": [
+        25.6,
+        3.2,
+        13.2
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tag": "pickup",
+      "type": "GrenadePickup"
+    },
+    {
+      "active": true,
       "id": "efbe1843525a7fe6",
       "name": "PlayerStart",
       "position": [

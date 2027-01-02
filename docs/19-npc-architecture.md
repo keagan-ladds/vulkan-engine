@@ -207,6 +207,19 @@ struct Mover {
   when it has stopped and the driver has gone, or there's a fight.
 - **Contact.** Nobody gets in with a threat in sight. A driver who meets one
   stops, and everyone gets out and fights on foot; nobody fires from a seat.
+- **In a vehicle's way** (`Knockdown.hpp`). An NPC on foot sees a vehicle
+  that will pass over it within 1.5 s, and after 0.35 s runs aside
+  (`FootMover::stepAside`), then goes on with what it was doing. One that is
+  hit at 1.5 m/s or more falls as a `ve::Ragdoll`, thrown to the side it was
+  on, lies a moment and gets up (there is no clip: a crouch is posed over
+  Idle). From 8 m/s there is blood. It isn't hurt and holds no grudge.
+  Its capsule still doesn't collide with vehicles: the hit is a query.
+  A grenade (`blast`, Grenade.hpp) throws those near it the same way and they
+  lie longer; further off, or behind a wall close to it, they are stunned:
+  bent over, doing nothing for a few seconds (`Npc::stun`). Those in a
+  vehicle aren't affected.
+  `SAVANNA_NPC_DODGE=0` makes them stand there, to try it with
+  `SAVANNA_DRIVE`.
 - **Roads.** The roads are a network (`RoadNetwork`, ai/Roads.hpp): every
   `TerrainSpline` at least `roadWidth` (2.5 m) wide, tracks included
   (narrower ones are footpaths), joined where two meet (an end of one beside

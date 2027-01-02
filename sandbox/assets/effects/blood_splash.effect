@@ -1,0 +1,231 @@
+{
+  "duration": 2.0,
+  "loop": false,
+  "controls": [
+    {
+      "name": "amount",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 3,
+      "fields": [
+        "Drops.burst",
+        "Strands.burst",
+        "Mist.burst"
+      ]
+    },
+    {
+      "name": "force",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 3,
+      "fields": [
+        "Drops.speed",
+        "Strands.speed",
+        "Mist.speed"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Sprites",
+      "name": "Drops",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 70,
+        "life": [
+          0.5,
+          1.3
+        ],
+        "spread": 26,
+        "speed": [
+          1.2,
+          5.5
+        ],
+        "drag": 0.5,
+        "look": "Liquid",
+        "size": [
+          0.012,
+          0.05
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0.7
+          ]
+        ],
+        "color": [
+          0.12,
+          0.004,
+          0.004,
+          1.0
+        ],
+        "facing": "Motion",
+        "stretch": 0.022,
+        "softness": 0.005,
+        "roughness": 0.12,
+        "seeThrough": 0.25
+      },
+      "modules": [
+        {
+          "type": "Collision",
+          "enabled": true,
+          "fields": {
+            "hit": "Die"
+          }
+        },
+        {
+          "type": "Stains",
+          "enabled": true,
+          "fields": {
+            "share": 0.3,
+            "most": 18,
+            "size": [
+              0.08,
+              0.34
+            ],
+            "color": [
+              0.085,
+              0.003,
+              0.003,
+              0.96
+            ],
+            "roughness": 0.35,
+            "stays": 90,
+            "onCharacters": true
+          }
+        }
+      ]
+    },
+    {
+      "type": "Sprites",
+      "name": "Strands",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 14,
+        "life": [
+          0.25,
+          0.5
+        ],
+        "spread": 20,
+        "speed": [
+          1.0,
+          4.0
+        ],
+        "drag": 1.0,
+        "look": "Liquid",
+        "size": [
+          0.07,
+          0.16
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.4
+          ],
+          [
+            0.5,
+            1
+          ],
+          [
+            1,
+            1.3
+          ]
+        ],
+        "color": [
+          [
+            0,
+            0.12,
+            0.004,
+            0.004,
+            1
+          ],
+          [
+            0.6,
+            0.12,
+            0.004,
+            0.004,
+            0.9
+          ],
+          [
+            1,
+            0.12,
+            0.004,
+            0.004,
+            0
+          ]
+        ],
+        "facing": "Motion",
+        "stretch": 0.03,
+        "softness": 0.01,
+        "roughness": 0.15,
+        "seeThrough": 0.3
+      },
+      "modules": []
+    },
+    {
+      "type": "Sprites",
+      "name": "Mist",
+      "enabled": true,
+      "start": 0,
+      "length": 0,
+      "fields": {
+        "burst": 9,
+        "life": [
+          0.25,
+          0.55
+        ],
+        "spread": 30,
+        "speed": [
+          0.5,
+          2.2
+        ],
+        "weight": 0.15,
+        "drag": 4,
+        "look": "Lit",
+        "picture": "Smoke",
+        "size": [
+          0.16,
+          0.32
+        ],
+        "sizeOverLife": [
+          [
+            0,
+            0.3
+          ],
+          [
+            1,
+            1.4
+          ]
+        ],
+        "color": [
+          [
+            0,
+            0.13,
+            0.004,
+            0.004,
+            0.45
+          ],
+          [
+            1,
+            0.13,
+            0.004,
+            0.004,
+            0
+          ]
+        ],
+        "spin": 40,
+        "softness": 0.05,
+        "seeThrough": 0.6
+      },
+      "modules": []
+    }
+  ]
+}

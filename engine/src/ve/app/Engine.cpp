@@ -305,6 +305,7 @@ Engine::Engine(const EngineConfig& config) : m_config(config)
     if (const char* b = std::getenv("VE_UPSCALE_TEXTURE_BIAS"); b && *b) rs.upscaleTextureBias = std::strtof(b, nullptr);
     // VE_FRAME_GENERATION=0..5: frames DLSS makes up between rendered ones; VE_LOW_LATENCY=0|1|2 (LowLatency).
     if (const char* g = std::getenv("VE_FRAME_GENERATION"); g && *g) rs.frameGeneration = uint32_t(std::clamp(std::atoi(g), 0, 5));
+    if (const char* e = std::getenv("VE_EFFECTS_QUALITY"); e && *e) rs.effectsQuality = EffectsQuality(std::clamp(std::atoi(e), 0, 3)); // (Low .. Ultra)
     if (const char* l = std::getenv("VE_LOW_LATENCY"); l && *l) rs.lowLatency = LowLatency(std::clamp(std::atoi(l), 0, 2));
     // VE_HDR=0 / 1: HDR output; VE_HDR_PEAK=<cd/m2>: the display's brightest.
     if (const char* h = std::getenv("VE_HDR"); h && *h) rs.hdrOutput = h[0] == '1';

@@ -1,8 +1,8 @@
 #include "Fields.hpp"
 
 #include "AssetDrag.hpp"
+#include "CurveFields.hpp"
 #include "Picker.hpp"
-#include "Shell.hpp"
 #include "Theme.hpp"
 
 #include <QApplication>
@@ -178,15 +178,16 @@ private:
 
 class VectorField : public FieldWidget {
 public:
-    VectorField(int size, float speed, float min, float max)
+    VectorField(int size, float speed, float min, float max, bool fromTo = false)
     {
         static const char* names[] = {"X", "Y", "Z", "W"};
         auto* layout = rowLayout(this);
         for (int i = 0; i < size; ++i) {
-            auto* tag = new QLabel(names[i]);
-            tag->setObjectName(QString("axis") + names[i]);
+            auto* tag = new QLabel(!fromTo ? names[i] : i == 0 ? "from" : "to");
+            tag->setObjectName(fromTo ? QString("rangeEnd") : QString("axis") + names[i]);
             tag->setAlignment(Qt::AlignCenter);
-            tag->setFixedWidth(16);
+            if (fromTo) tag->setContentsMargins(4, 0, 4, 0);
+            else tag->setFixedWidth(16);
             auto* box = new NumberBox(speed);
             box->setObjectName("axisValue");
             if (max > min) box->setRange(min, max);
@@ -279,30 +280,31 @@ bool takes(const std::string& filter, const std::string& path)
 /// Goes to the asset a field names.
 class GoToButton : public QToolButton {
 public:
-    explicit GoToButton(Shell& shell)
+    explicit GoToButton(FieldHost& host) : m_host(host)
     {
         setObjectName("goToAsset");
         setText(QString(QChar(0x2197)));
         setFixedWidth(20);
         setAsset({});
-        connect(this, &QToolButton::clicked, this, [this, &shell] { goToAsset(shell, std::string(m_asset), this); });
+        connect(this, &QToolButton::clicked, this, [this] { m_host.goTo(std::string(m_asset), this); });
     }
     /// @param path "" = the field names none
     void setAsset(const std::string& path)
     {
         if (path == m_asset && !toolTip().isEmpty()) return;
         m_asset = path;
-        setEnabled(!path.empty());
+        setEnabled(m_host.canGoTo(path) && !path.empty());
         setToolTip(path.empty() ? "Goes to the file, once there is one" : "Go to " + QString::fromStdString(path));
     }
 
 private:
+    FieldHost& m_host;
     std::string m_asset;
 };
 
 class TextField : public FieldWidget {
 public:
-    TextField(Shell& shell, const FieldInfo& f) : m_filter(f.assetFilter)
+    TextField(FieldHost& host, const FieldInfo& f) : m_filter(f.assetFilter)
     {
         m_edit = new QLineEdit;
         auto* layout = rowLayout(this);
@@ -318,10 +320,10 @@ public:
         browse->setText("...");
         browse->setToolTip("Choose a file");
         layout->addWidget(browse);
-        m_goTo = new GoToButton(shell);
+        m_goTo = new GoToButton(host);
         layout->addWidget(m_goTo);
-        connect(browse, &QToolButton::clicked, this, [this, &shell] {
-            if (const auto path = pickAsset(this, shell.editor(), "Choose a file", m_filter, m_edit->text().toStdString())) set(QString::fromStdString(*path));
+        connect(browse, &QToolButton::clicked, this, [this, &host] {
+            if (const auto path = pickAsset(this, host, "Choose a file", m_filter, m_edit->text().toStdString())) set(QString::fromStdString(*path));
         });
     }
     void show(const Json& value, bool) override
@@ -475,7 +477,7 @@ std::vector<ve::FieldChoice> namesFor(const FieldWidget& widget, const FieldInfo
 
 class ChoiceField : public FieldWidget {
 public:
-    ChoiceField(Shell& shell, const FieldInfo& f) : m_field(f)
+    ChoiceField(FieldHost& host, const FieldInfo& f) : m_field(f)
     {
         m_box = new ChoiceBox([this] { return namesFor(*this, m_field); }, true, f.otherNames);
         m_box->onPick = [this](const std::string& name) {
@@ -484,7 +486,7 @@ public:
         };
         auto* layout = rowLayout(this);
         layout->addWidget(m_box, 1);
-        m_goTo = new GoToButton(shell);
+        m_goTo = new GoToButton(host);
         m_goTo->hide();
         layout->addWidget(m_goTo);
     }
@@ -506,7 +508,7 @@ private:
 // A string of several items (ve/scene/FieldList.hpp): a row for each, and a button for one more.
 class ListField : public FieldWidget {
 public:
-    ListField(Shell& shell, const FieldInfo& f) : m_shell(shell), m_field(f)
+    ListField(FieldHost& host, const FieldInfo& f) : m_host(host), m_field(f)
     {
         setProperty("tall", true); // (its label stands at the first row)
         setAcceptDrops(!f.assetFilter.empty());
@@ -589,7 +591,7 @@ private:
     {
         const QPointer<ListField> self(this);
         m_choosing = true;
-        const auto path = pickAsset(this, m_shell.editor(), "Choose a file", m_field.assetFilter, current);
+        const auto path = pickAsset(this, m_host, "Choose a file", m_field.assetFilter, current);
         if (!self) return std::nullopt;
         m_choosing = false;
         return path;
@@ -789,7 +791,7 @@ private:
                 }
             }
             if (!m_field.assetFilter.empty() || r.choice) {
-                r.goTo = new GoToButton(m_shell);
+                r.goTo = new GoToButton(m_host);
                 r.goTo->setVisible(!r.choice);
                 row->addWidget(r.goTo);
             }
@@ -873,7 +875,7 @@ private:
             r.goTo->setAsset(r.choice ? r.choice->asset() : r.file ? name : m_items[i].value.find('.') != std::string::npos ? m_items[i].value : std::string());
         }
         if (!r.file) return;
-        const std::vector<std::string> all = m_shell.editor().listAssets(m_field.assetFilter);
+        const std::vector<std::string> all = m_host.assetsOf(m_field.assetFilter);
         const bool missing = !all.empty() && std::find(all.begin(), all.end(), name) == all.end(); // (none: the folders are still being read)
         const QString tip = QString::fromStdString(name) + (missing ? "\nThere is no such file" : "");
         if (r.file->toolTip() == tip) return;
@@ -881,7 +883,7 @@ private:
         r.file->setStyleSheet(missing ? QString("QPushButton { color: %1; }").arg(colors::kWarning.name()) : QString());
     }
 
-    Shell& m_shell;
+    FieldHost& m_host;
     FieldInfo m_field;
     QVBoxLayout* m_layout;
     QToolButton* m_add;
@@ -1002,23 +1004,25 @@ private:
 
 FieldWidget* makeVectorWidget(int size, float speed, float min, float max) { return new VectorField(size, speed, min, max); }
 
-FieldWidget* makeFieldWidget(Shell& shell, const FieldInfo& f)
+FieldWidget* makeFieldWidget(FieldHost& host, const FieldInfo& f)
 {
     switch (f.kind) {
     case FieldKind::Bool: return new BoolField;
     case FieldKind::Int:
     case FieldKind::Float: return new NumberField(f);
-    case FieldKind::Vec2: return new VectorField(2, f.speed, f.min, f.max);
+    case FieldKind::Vec2: return new VectorField(2, f.speed, f.min, f.max, f.fromTo);
     case FieldKind::Vec3: return new VectorField(3, f.speed, f.min, f.max);
     case FieldKind::Vec4: return new VectorField(4, f.speed, f.min, f.max);
     case FieldKind::Color3: return new ColorField(false);
     case FieldKind::Color4: return new ColorField(true);
     case FieldKind::String:
     case FieldKind::Asset:
-        if (!f.list.separators.empty()) return new ListField(shell, f);
-        if (f.choices) return new ChoiceField(shell, f);
-        return new TextField(shell, f);
+        if (!f.list.separators.empty()) return new ListField(host, f);
+        if (f.choices) return new ChoiceField(host, f);
+        return new TextField(host, f);
     case FieldKind::Enum: return new EnumField(f);
+    case FieldKind::Curve: return makeCurveWidget(f);
+    case FieldKind::Gradient: return makeGradientWidget();
     case FieldKind::Json: return new JsonField;
     }
     return new JsonField;

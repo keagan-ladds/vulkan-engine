@@ -18,6 +18,7 @@
 // Each vertex blends up to three splat layers (terrain.vert); the weight left
 // over shows the biome vertex colour, broken up by the detail noise.
 #include "ve_lighting.glsl"
+#include "ve_ground.glsl"
 
 layout(location = 0) in vec3 inWorldPos;
 layout(location = 1) in vec3 inNormal;
@@ -229,6 +230,8 @@ void main()
     float shore = smoothstep(0.8, 0.0, inWorldPos.y - m.params[2].x);
     float wet = clamp(max(shore, (int(m.params[1].w) >= 0 ? frame.globalParams[int(m.params[1].w)].x : 0.0) * 0.8), 0.0, 1.0);
     albedo *= mix(1.0, 0.55, wet);
+    vec4 areas = veGroundAreas(inWorldPos.xz);
+    albedo = veGroundTint(albedo, areas);
 
     VeSurface s = veDefaultSurface(inWorldPos, N, albedo);
     s.roughness = mix(roughness, 0.35, wet);
@@ -242,7 +245,7 @@ void main()
         }
     }
     veApplyDecals(s, normalize(inNormal), gDx, gDy, VE_DECAL_LAYERS_ALL); // puddles, tracks, scorch marks
-    outColor = veIsCapture() ? veCaptureColor(vec3(0.0), inWorldPos) : vec4(veEvaluateLighting(s), 1.0);
+    outColor = veIsCapture() ? veCaptureColor(vec3(0.0), inWorldPos) : vec4(veEvaluateLighting(s) + veGroundGlow(inWorldPos.xz, areas), 1.0);
     outGBuffer = veGBuffer(s.normal, s.roughness);
     outAlbedo = veGBufferAlbedo(s.albedo, s.metallic);
 }

@@ -33,7 +33,7 @@ vec3 veWindOffsetAt(vec3 local, mat4 model, VeMaterial m, float t, vec4 w)
     vec4 p = m.params[10];
     float branchSway = w.w > 0.5 ? m.params[14].x * w.x : 0.0;
     if (p.x <= 0.0 && p.y <= 0.0 && branchSway <= 0.0) return vec3(0.0);
-    vec4 wind = frame.globalParams[clamp(int(p.w), 0, 7)];
+    vec4 wind = frame.globalParams[clamp(int(p.w), 0, 15)];
     float strength = wind.z;
     if (strength <= 0.0) return vec3(0.0);
     vec2 dir = length(wind.xy) > 1e-4 ? normalize(wind.xy) : vec2(1.0, 0.0);

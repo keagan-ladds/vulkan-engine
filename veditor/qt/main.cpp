@@ -11,6 +11,7 @@
 
 #include "AutoTest.hpp"
 #include "CommandLine.hpp"
+#include "EffectTest.hpp"
 #include "PanelTest.hpp"
 #include "Projects.hpp"
 #include "Session.hpp"
@@ -39,6 +40,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
+bool effectTest() { return ve::env::get("VEDITOR_AUTOTEST").value_or("") == "effects"; }
 bool panelTest() { return ve::env::get("VEDITOR_AUTOTEST").value_or("") == "panels"; }
 
 /// Runs the editor on a project until it's closed.
@@ -67,6 +69,7 @@ std::optional<fs::path> runProject(ve::GameProject project)
     shell->restoreLayout();
     shell->show();
     if (panelTest()) startPanelTest(*shell);
+    else if (effectTest()) startEffectTest(*shell);
     else startAutoTest(*engine, *session);
 
     std::exception_ptr failed; // (an exception must not pass through Qt's event loop)
@@ -124,5 +127,6 @@ int main(int argc, char** argv)
         std::cerr << "Fatal error: " << e.what() << '\n';
         return EXIT_FAILURE;
     }
+    if (effectTest()) return veditor::effectTestResult();
     return panelTest() ? veditor::panelTestResult() : veditor::autoTestResult();
 }

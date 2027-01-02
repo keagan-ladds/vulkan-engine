@@ -70,10 +70,16 @@ public:
     glm::vec3 velocity() const override;
     const char* kind() const override { return "foot"; }
 
+    /// Gets out of the way: runs to `to` (world position) at `pace` m/s for at most `seconds`, then goes on with its move.
+    void stepAside(const glm::vec3& to, float pace, float seconds);
+    /// It is doing so now.
+    bool steppingAside() const { return m_aside > 0.0f; }
+
 private:
     ve::NavAgent* agent() const;
     MoveState m_state = MoveState::Idle;
     glm::vec3 m_target{0.0f};
+    float m_aside = 0.0f, m_pace = 0.0f, m_acceleration = 0.0f; // stepAside(): time left; the move's own speed, the agent's own acceleration
     float m_noProgress = 0.0f, m_bestRemaining = 0.0f, m_since = 0.0f;
 };
 

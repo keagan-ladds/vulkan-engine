@@ -1,0 +1,50 @@
+#version 460
+// How much smoke lies between the sun and what is behind it, as a map across
+// the sun's light (vfx::EffectVolumeSimulationPass; read by veSunFilter):
+// r = optical depth, g = metres along the light where its middle is, b = half its depth.
+#define VE_CUSTOM_PUSH_CONSTANTS
+#include "ve_storage.glsl"
+#include "effect_volumes.glsl"
+
+layout(push_constant) uniform Push {
+    vec4 corner;   // world position of the map's u = v = 0 at the start of the light's way
+    vec4 across;   // to u = 1
+    vec4 up;       // to v = 1
+    vec4 way;      // the light's direction
+    uvec2 volumes; // address (VfxVolumeList)
+    uint count;
+    uint dst;
+    uint size;     // of the map (texels)
+} pc;
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main()
+{
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(c, ivec2(pc.size)))) return;
+    vec2 uv = (vec2(c) + 0.5) / float(pc.size);
+    vec3 ro = pc.corner.xyz + pc.across.xyz * uv.x + pc.up.xyz * uv.y, rd = pc.way.xyz;
+    VfxVolumeList list = VfxVolumeList(pc.volumes);
+    float sum = 0.0, at = 0.0, squares = 0.0;
+    for (uint i = 0u; i < pc.count; ++i) {
+        VfxVolume v = list.v[i];
+        vec3 o = vfxToBox(v, ro, 1.0), d = vfxToBox(v, rd, 0.0);
+        vec2 s = vfxBoxHit(v, o, d);
+        if (s.x >= s.y) continue;
+        const int kSteps = 20;
+        float len = (s.y - s.x) / float(kSteps);
+        for (int k = 0; k < kSteps; ++k) {
+            float t = s.x + (float(k) + 0.5) * len;
+            float tau = textureLod(veTextures3D[nonuniformEXT(v.tex.x)], vfxBoxUvw(v, o + d * t), 0.0).x * v.look.x * len;
+            sum += tau;
+            at += tau * t;
+            squares += tau * t * t;
+        }
+    }
+    vec3 r = vec3(0.0);
+    if (sum > 1e-3) {
+        float middle = at / sum;
+        r = vec3(sum * 0.6, middle, sqrt(max(squares / sum - middle * middle, 0.0)) * 1.7); // (light scattered on gets through too)
+    }
+    imageStore(veStorage2D[pc.dst], c, vec4(r, 1.0));
+}

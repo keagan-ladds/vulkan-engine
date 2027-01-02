@@ -109,6 +109,8 @@ std::vector<VideoSetting> describe()
 
     group = "Detail";
     number("lodBias", "Detail distance", VE_FIELD(lodBias), 0.25f, 4.0f, "More than 1 keeps detailed models further away.");
+    choice("effectsQuality", "Effects quality", VE_FIELD(effectsQuality), {"low", "medium", "high", "ultra"},
+           "Smoke, fire and particles: how fine they are, and how much GPU time they may take when a lot goes on.");
     toggle("decals", "Decals", VE_FIELD(decals), "Projected dirt, cracks, signs.");
     toggle("translucency", "Light through leaves", VE_FIELD(translucency), "Materials with translucency glow when lit from behind.");
     toggle("reflectionProbes", "Reflection probes", VE_FIELD(reflectionProbes.enabled), "Surfaces reflect what is around the scene's probes; off: the sky only.");

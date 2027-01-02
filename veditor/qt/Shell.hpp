@@ -19,6 +19,8 @@
 // called from addBuiltins() (Commands.cpp).
 // =============================================================================
 
+#include "Fields.hpp"
+
 #include <ve/editor/Editor.hpp>
 #include <ve/scene/Reflection.hpp>
 
@@ -108,7 +110,7 @@ struct ToolPart {
 };
 
 /// The editor's main window.
-class Shell : public QMainWindow {
+class Shell : public QMainWindow, public FieldHost {
 public:
     /// @param viewport the engine's window; the shell owns it from now on
     Shell(ve::Engine& engine, Session& session, Viewport* viewport);
@@ -137,6 +139,16 @@ public:
 
     /// The contents of a panel, or null.
     QWidget* panel(const QString& id) const;
+    /// Has asset files of a kind opened somewhere else than in the Asset panel.
+    /// @param extension ".effect"
+    /// @param open called with the asset path of one the user opens
+    void setOpener(const std::string& extension, std::function<void(const std::string& path)> open) { m_openers[extension] = std::move(open); }
+    /// Shows the user the place an asset file is edited in: what setOpener() was given, or the Asset panel.
+    /// @param path an asset path
+    void showEditorOf(const std::string& path);
+    std::vector<std::string> assetsOf(const std::string& extensions) override;
+    bool canGoTo(const std::string& path) const override;
+    void goTo(const std::string& path, const QWidget* from) override;
     /// Opens a panel and brings it to the front.
     void showPanel(const QString& id);
     /// Whether a panel can be seen: open, and not behind another tab.
@@ -184,6 +196,7 @@ private:
     std::vector<Panel> m_panels;
     std::map<std::string, std::vector<InspectorPart>> m_parts;
     std::vector<ToolPart> m_tools;
+    std::map<std::string, std::function<void(const std::string&)>> m_openers; ///< by extension
     struct Update {
         double seconds, last;
         QObject* owner;
@@ -239,6 +252,10 @@ void goToAsset(Shell& shell, const std::string& path, const QWidget* from = null
 void addCode(Shell& shell);
 /// A material's, biome's or plant's values (AssetEditorPanel.cpp).
 void addAssetEditor(Shell& shell);
+/// Effect files open in the effect editor, a program of its own (EffectLinks.cpp).
+void addEffects(Shell& shell);
+/// The effect editor's file name, next to this program.
+const char* effectEditorProgram();
 /// What the mouse does in the view with a terrain, foliage, a spline (ToolsPanel.cpp).
 void addTools(Shell& shell);
 /// A river's heights from its source to its mouth (RiverPanel.cpp).

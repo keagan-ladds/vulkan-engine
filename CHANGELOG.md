@@ -11,6 +11,11 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
 ## [Unreleased]
 
 ### Breaking
+- **`ParticleEmitter` and the flames of `Fire` run on the GPU** with the particles of effect files. Their fields and scene files
+  stay as they are. Gone: `ParticlePass` and the pass name "Particles" (`EffectSpritePass`, "Effect particles", draws them),
+  `vfx::Effects::particles`, `ParticleEmitter::particles()` and `drift()` (`alive()` counts them), and
+  `ParticleSettings::collisionDistance` (they collide all along their way). `maxParticles` is 65,536 at most.
+  Tests: `world.scene_emitter`, `render.effects_in_view`, `effects.rain_roof`.
 - **Levels of detail and impostors are settings of the model**, no longer of each plant, grass or spline that uses it. A
   `.model` file has `lodSwitches` (the screen sizes levels change at) and `meshLevels` besides `autoLods` and `impostor`.
   Gone: `FoliageType::lodMode`, `lodThresholds`, `autoLods`, `impostor`, `meshLevels`; `GrassLayer::lodDistances`;
@@ -168,6 +173,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   move it.
 
 ### Changed
+- **Buffer addresses are always on** (`Device::bufferAddress`; every Vulkan 1.3 device has them).
+  `DeviceOptionalExtensions::bufferDeviceAddress` is gone: remove it where you set it.
 - **Everything the build downloads is pinned to exact content**: libraries by SHA-256 or commit, GitHub actions by commit,
   the Windows build's Vulkan SDK and `aqtinstall` by SHA-256. A download that differs stops the build. The engine package
   has a `SHA256SUMS`, and the build's summary gives the download's SHA-256. The Windows build uses Vulkan SDK 1.4.363.1
@@ -408,6 +415,44 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   every normal. A project that worked around it with a `.texture` file keeps it.
 
 ### Added
+- **Effect files and an effect editor**: sparks, dust, splashes, lights, marks and sounds that play together, made
+  without code in `vfxeditor`, a window of its own: a timeline, the values, and the effect playing on a small stage by day,
+  evening or night, with a wall or water if wanted. The editor opens it for an effect file. Place one by dragging it into the scene
+  (`vfx::EffectPlayer`) or play it with `vfx::play(file, position, {.direction = normal})`. Particles live, collide and are
+  sorted on the GPU, glow, take the scene's light or look wet, and can leave stains. Six examples to start from. A game adds
+  its own layers and modules by registering a class: [docs/31-effect-files.md](docs/31-effect-files.md). Tests: `effects.*`,
+  `audio.effect_sound`, `effects` in `tools/test_editor.py`.
+- **Curves and gradients as fields** (`ve::Curve`, `ve::Gradient`), drawn in the editor; `FieldRef::fromTo()` for ranges;
+  `TypeBuilder::kindOf<Base>()` with `TypeRegistry::kindsOf<Base>()` and `makeKind<Base>()`; `TypeRegistry::version()`.
+  Test: `effects.curves`.
+- **Data files can be dragged into the view** if their type names a component (`AssetTypeInfo::component`, `field`).
+- **Decals can follow an object and change**: `DecalSystem::follow()`, `setLook()`. Test: `effects.layers`.
+- **Smoke and fire volumes in effect files**: the Volume layer, simulated on the GPU, recorded the first time and played
+  from then on, or simulated live with wind. They throw shadows (`Renderer::setSunFilter`, for any pass that dims the sun)
+  and have motion vectors. Tests: `effects.volume*`.
+- **Smoke that an effect's own lamps light**: `lampLight` of a Volume layer (0, the usual, is off), for a flare in its smoke
+  or a fire under pale smoke (`signal_smoke.effect`, `smoky_fire.effect`). In code: `EffectRun::lamp()`,
+  `EffectInstance::lamps()`. Test: `effects.volume_lamps`.
+- **Explosions**: effect layers for debris, trails, camera shake, events and other effects, and examples of a grenade and a
+  barrel. Tests: `effects.debris`, `effects.trail`, `effects.moments`.
+- **`vfx::impact()`** plays what an impacts file (`.impacts`) says for the surface that was hit, and
+  **`vfx::playForEveryone()`** plays an effect for every player. Tests: `effects.impacts`, `net.session`.
+- **Water in effects**: the Splash layer, particles that end on water, `vfx::waterImpact()` for shots into it, and
+  **`vfx::WaterWake`**, the wake and spray of a hull. The sea (`vfx::Water`) has ripples, foam and wakes like rivers and
+  lakes. `ve::waterAt()` and `ve::waterCrossing()` know it too. Shaders have 16 global parameters (were 8).
+  Tests: `effects.water_hits`, `effects.wake`.
+- **Effects over an area**: `vfx::AreaEffect` plays an effect file all over ground that a game marks in its `vfx::Area`, and
+  tints it, makes it glow or lays its grass low (`Renderer::setGroundLook`, `ve_ground.glsl`). Particles can face
+  *Upright*, and there is a *Flame* picture. Tests: `effects.area`, `effects.area_plays`, `effects.area_ground`.
+- **Effects quality**: `RendererSettings::effectsQuality`, a choice in `VideoSettings`, sets what effects may cost the graphics
+  card. Over it, `vfx::EffectBudgetPass` makes the smallest give way first. Test: `effects.budget`.
+- **Turn into an effect file**, a button below a `ParticleEmitter` or `Fire` in the inspector (`vfx::effectOf()` in code).
+  Test: `effects` in `tools/test_editor.py`.
+- **Savanna's grass burns**: light it with G. The fire follows fuel, wind and slope, stops at bare ground and water, hurts, and
+  leaves black ground that grows back; it is saved and the same for all players.
+- **`Camera::viewOffset`, `viewTurn`**: move the view without moving the camera's object. Test: `effects.moments`.
+- **3D textures in the render graph** (`GraphTextureDesc::depth`), and `ve_storage.glsl` to write to storage images from
+  compute shaders by bindless index. Test: `effects.volume`.
 - **Preview window** in the editor: one model, plant, grass, prefab or material on its own (**Preview** in the Assets panel). Turn
   it, move it away and see which level or impostor the game draws there, where each level ends and what it costs, or look
   at any level closely, with its triangles' edges if you like (**Wireframe**). In code: `ve::ui::PartsRenderer`. Tests: `render.parts_preview`, `panels` in `tools/test_editor.py`.
@@ -2141,6 +2186,8 @@ purpose: see "Pin an engine version" in [templates/game/README.md](templates/gam
   `TerrainBiome`, `TerrainMaterial`.
 
 ### Fixed
+- **Opening a project with the editor of another checkout** built its code against the engine used before, and the editor crashed
+  loading it ("bad function call"). Test: `code` in `tools/test_editor.py`.
 - **A road that crosses a river no longer dams it**: the road goes down into the river's bed (a ford) instead of lifting the
   bed to its own height. Test: `world.road_ford`.
 - A grass whose `environment` rules changed while the scene was open kept growing by the old ones.

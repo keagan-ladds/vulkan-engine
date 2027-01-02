@@ -44,6 +44,7 @@ namespace savanna {
 
 class DriverMover;
 class Health;
+class Knockdown;
 class Perception;
 class Traveller;
 class Squad;
@@ -140,6 +141,21 @@ public:
     /// The velocity of the vehicle it sits in (m/s; 0 on foot).
     glm::vec3 vehicleVelocity() const;
 
+    // --- Knocked about (Knockdown.hpp) -----------------------------------------------------
+    /// Knocks it over: it falls as a ragdoll, lies a moment, gets up where it ended up and carries on. It isn't hurt.
+    /// @param velocity what it is thrown with (m/s, world)
+    /// @param lies how long it lies still before it gets up (s)
+    /// @return false if it is in a vehicle, asleep or dead
+    bool knockDown(const glm::vec3& velocity, float lies = 1.2f);
+    /// Stuns it: on its feet, bent over and doing nothing for `seconds`. Not in a vehicle, nor while it is down.
+    void stun(float seconds);
+    /// Stunned now.
+    bool stunned() const { return m_stun > 0.0f; }
+    /// The middle of its body, also while it lies somewhere (world).
+    glm::vec3 middle() const;
+    /// Knocked over, or still getting up.
+    bool down() const;
+
     // --- Off-screen (Director.hpp) -------------------------------------------------------
     /// Puts it to sleep: hidden and not simulated (no updates, senses, navmesh agent or
     /// physics body; others can't see or hear it). In a vehicle it stays in its seat
@@ -194,6 +210,7 @@ private:
     void addBody();
     void sit(bool seated);
     void ride();
+    void mindVehicles(float dt);
 
     std::string m_model = "models/villager.gltf";
     Perception* m_perception = nullptr;
@@ -202,6 +219,10 @@ private:
     FootMover* m_feet = nullptr;
     DriverMover* m_driver = nullptr;
     Traveller* m_traveller = nullptr;
+    Knockdown* m_knockdown = nullptr;
+    float m_stun = 0.0f, m_stunTime = 0.0f; // s left, s so far
+    ve::ObjectRef<> m_spine, m_head;
+    float m_alarm = 0.0f; // s it has seen a vehicle coming at it
     Mover* m_mover = nullptr;
     ve::ObjectRef<> m_vehicle;
     int m_seat = -1; // -1 on foot, 0 at the wheel, 1.. a passenger

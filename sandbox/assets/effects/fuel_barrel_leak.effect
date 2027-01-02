@@ -1,0 +1,49 @@
+{
+  "duration": 20.0,
+  "loop": false,
+  "controls": [],
+  "layers": [
+    {
+      "type": "Effect file",
+      "name": "Stream",
+      "enabled": true,
+      "start": 0,
+      "length": 10.0,
+      "fields": {
+        "effect": "effects/burning_fuel_stream.effect",
+        "offset": [
+          0,
+          0.55,
+          0
+        ],
+        "direction": [
+          1,
+          0,
+          0
+        ]
+      },
+      "modules": []
+    },
+    {
+      "type": "Effect file",
+      "name": "Puddle",
+      "enabled": true,
+      "start": 0.33,
+      "length": 19.6,
+      "fields": {
+        "effect": "effects/burning_puddle.effect",
+        "offset": [
+          1.12,
+          0,
+          0
+        ],
+        "direction": [
+          0,
+          1,
+          0
+        ]
+      },
+      "modules": []
+    }
+  ]
+}

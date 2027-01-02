@@ -328,7 +328,7 @@ void Campfire::start()
     smoke.colorEnd = {0.3f, 0.3f, 0.3f, 0.0f};
     smoke.midPoint = 0.15f;
     smoke.softness = 1.0f;
-    if (const auto* particles = r.graph().findPass<vfx::ParticlePass>()) smoke.texture = particles->smokeSprite; // (a game without effects: plain quads)
+    smoke.sprite = vfx::ParticleSettings::Sprite::Smoke;
 
     auto& sparkObj = s.spawn("Sparks");
     sparkObj.setParent(this, false);

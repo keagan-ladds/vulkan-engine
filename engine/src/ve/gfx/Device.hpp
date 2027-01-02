@@ -86,8 +86,6 @@ void recordMipChain(VkCommandBuffer cmd, const Image& image, VkImageLayout mip0L
 struct DeviceOptionalExtensions {
     std::vector<std::string> instance; ///< Instance extension names.
     std::vector<std::string> device;   ///< Device extension names.
-    /// Also enable the bufferDeviceAddress feature (when supported).
-    bool bufferDeviceAddress = false;
     /// Enable hardware ray tracing when the GPU has it (false: never, as with
     /// VE_RAY_TRACING=0). RendererSettings::rayTracing at startup sets it.
     bool rayTracing = true;

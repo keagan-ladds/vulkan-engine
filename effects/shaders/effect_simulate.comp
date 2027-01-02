@@ -1,0 +1,217 @@
+#version 460
+// The particles of one effect layer, one step: new ones are born, the others
+// move. C++ twin of launch(): vfx::launchSprite (vfx/EffectSprites.cpp), which
+// lets the CPU follow single drops to where they land: keep them the same.
+#define VE_CUSTOM_PUSH_CONSTANTS
+#include "vfx.glsl"
+#include "ve_indoors.glsl" // (veTopHeight)
+#include "effect_sprites.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Push {
+    uvec2 sprites;  // VfxSpriteList
+    uvec2 emitters; // VfxSpritesList
+    uint emitter;
+    uint used;      // how many of its places have ever been filled
+    uint born;      // number of the first sprite born in this step
+    uint births;    // how many are born
+    float dt;
+    float time;
+    uint scattered; // 1: they are born spread over the step, 0: all at its start
+    uint depth;     // the scene's depth
+    uvec2 points;   // VfxPoints: what the particles follow (VFX_SPRITES_FOLLOW)
+} pc;
+
+VfxSprite launch(VfxSprites e, uint number)
+{
+    uint s = vfxHash(number ^ vfxHash(e.ids.z));
+    VfxSprite p;
+    p.seed = s & ~(VFX_STUCK | VFX_CUT);
+    p.life = max(mix(e.life.x, e.life.y, vfxNext(s)), 1e-3);
+    p.size = mix(e.life.z, e.life.w, vfxNext(s));
+    // Where.
+    vec3 r;
+    r.x = vfxNext(s); r.y = vfxNext(s); r.z = vfxNext(s);
+    uint kind = uint(e.shape.x);
+    bool hollow = (e.ids.w & VFX_SPRITES_HOLLOW) != 0u;
+    vec3 at = vec3(0.0);
+    if (kind == VFX_SHAPE_BALL) {
+        float h = r.x * 2.0 - 1.0, a = r.y * 6.2831853, w = sqrt(max(1.0 - h * h, 0.0));
+        at = vec3(cos(a) * w, h, sin(a) * w) * (hollow ? 1.0 : pow(r.z, 1.0 / 3.0));
+    } else if (kind == VFX_SHAPE_BOX) {
+        at = r * 2.0 - 1.0;
+    } else if (kind == VFX_SHAPE_DISC) {
+        float a = r.y * 6.2831853, w = hollow ? 1.0 : sqrt(r.x);
+        at = vec3(cos(a) * w, r.z * 2.0 - 1.0, sin(a) * w);
+    }
+    if ((e.ids.w & VFX_SPRITES_BOX) != 0u) {
+        float h = vfxNext(s) * 2.0 - 1.0, a = vfxNext(s) * 6.2831853, w = sqrt(max(1.0 - h * h, 0.0)), far = e.shape.x * pow(vfxNext(s), 1.0 / 3.0);
+        p.position = vfxToWorld(e, (r * 2.0 - 1.0) * e.shape.yzw + vec3(cos(a) * w, h, sin(a) * w) * far) + vec3(e.rows[0].w, e.rows[1].w, e.rows[2].w);
+        vec3 v;
+        v.x = vfxNext(s); v.y = vfxNext(s); v.z = vfxNext(s);
+        p.velocity = e.direction.xyz + (v * 2.0 - 1.0) * e.launch.xyz;
+        p.rotation = vfxNext(s) * 6.2831853;
+        p.spin = (vfxNext(s) * 2.0 - 1.0) * e.draw.z;
+        p.age = 0.0;
+        return p;
+    }
+    vec3 local = at * e.shape.yzw;
+    // Which way: in a cone round the direction, and outwards.
+    vec3 d = e.direction.xyz;
+    float c = mix(1.0, e.launch.z, vfxNext(s)), turn = vfxNext(s) * 6.2831853, sn = sqrt(max(1.0 - c * c, 0.0));
+    vec3 side = normalize(abs(d.y) < 0.9 ? vec3(d.z, 0.0, -d.x) : vec3(0.0, -d.z, d.y));
+    vec3 go = d * c + (side * cos(turn) + cross(d, side) * sin(turn)) * sn;
+    vec3 outwards = kind == VFX_SHAPE_DISC ? vec3(at.x, 0.0, at.z) : at;
+    float far = length(outwards);
+    if (far > 1e-4) go = mix(go, outwards / far, e.launch.w);
+    p.velocity = vfxToWorld(e, go) * mix(e.launch.x, e.launch.y, vfxNext(s)) + e.motion.xyz * e.direction.w;
+    p.position = vfxToWorld(e, local) + vec3(e.rows[0].w, e.rows[1].w, e.rows[2].w);
+    p.rotation = vfxNext(s) * 6.2831853;
+    p.spin = (vfxNext(s) * 2.0 - 1.0) * e.draw.z;
+    p.age = 0.0;
+    return p;
+}
+
+// Swirls without sources or sinks (the curl of a smooth noise).
+vec3 churn(vec3 p, float t)
+{
+    const float k = 0.25;
+    vec3 q = vec3(0.0, 31.7, 71.3);
+#define N(v, o) veValueNoise((v) + (o) + vec3(0.0, t, 0.0))
+    float xy = N(p + vec3(0, k, 0), q.z) - N(p - vec3(0, k, 0), q.z), xz = N(p + vec3(0, 0, k), q.y) - N(p - vec3(0, 0, k), q.y);
+    float yz = N(p + vec3(0, 0, k), q.x) - N(p - vec3(0, 0, k), q.x), yx = N(p + vec3(k, 0, 0), q.z) - N(p - vec3(k, 0, 0), q.z);
+    float zx = N(p + vec3(k, 0, 0), q.y) - N(p - vec3(k, 0, 0), q.y), zy = N(p + vec3(0, k, 0), q.x) - N(p - vec3(0, k, 0), q.x);
+#undef N
+    return vec3(xy - xz, yz - yx, zx - zy) / (2.0 * k);
+}
+
+// Whether `now` is just behind what the camera sees there. 0 = no, 1 = yes, 2 = the camera can't tell.
+int behind(vec3 before, vec3 now, out vec3 at, out vec3 normal)
+{
+    vec4 clip = frame.viewProj * vec4(now, 1.0);
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    if (clip.w < 0.05 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 2;
+    float raw = veSampleLod(pc.depth, uv, 0.0).r;
+    float scene = veLinearDepth(raw), depth = clip.w;
+    if (raw <= 0.0 || depth < scene) return 0; // (in plain view)
+    float reach = 0.15 + 2.0 * distance(before, now) + depth * 0.01;
+    if (depth > scene + reach) return 2; // (further behind: it is behind the thing, not in it)
+    vec2 px = frame.screenSize.zw;
+#define AT(o) veWorldFromDepth(uv + (o), veSampleLod(pc.depth, uv + (o), 0.0).r)
+    at = veWorldFromDepth(uv, raw);
+    vec3 r = AT(vec2(px.x, 0.0)), l = AT(vec2(-px.x, 0.0)), d = AT(vec2(0.0, px.y)), u = AT(vec2(0.0, -px.y));
+#undef AT
+    vec3 dx = distance(r, at) < distance(at, l) ? r - at : at - l, dy = distance(d, at) < distance(at, u) ? d - at : at - u;
+    vec3 n = cross(dy, dx);
+    float len = length(n);
+    normal = len > 1e-12 ? n / len : vec3(0.0, 1.0, 0.0);
+    if (dot(normal, frame.cameraPosition.xyz - at) < 0.0) normal = -normal;
+    // Where its way goes through that surface.
+    float from = dot(before - at, normal), to = dot(now - at, normal);
+    if (from > 0.0 && to < from) at = mix(before, now, clamp(from / (from - to), 0.0, 1.0));
+    return 1;
+}
+
+// What the particle has just hit: in the picture the camera sees, or the plane under the effect.
+bool struck(VfxSprites e, vec3 before, vec3 now, out vec3 at, out vec3 normal)
+{
+    int looks = clamp(int(ceil(distance(before, now) / 0.06)), 1, 4), seen = 0; // (a fast one could be past an edge)
+    bool water = e.collide.w > 0.5;
+    for (int i = 1; i <= looks && !water; ++i) {
+        // (From the look before, which was still in front: at an edge the surface's slope is a guess.)
+        seen = behind(mix(before, now, float(i - 1) / float(looks)), mix(before, now, float(i) / float(looks)), at, normal);
+        if (seen == 1) return true;
+    }
+    if (seen == 0 && !water) return false;
+    // Where the camera can't tell: the highest thing in its column (a roof, a crown, the ground in the open).
+    if (!water) {
+        float top = veTopHeight(lights.shadowViews[VE_SKY_VISIBILITY_VIEW], frame.skyVisibility.z, now, -1e9);
+        if (now.y < top && before.y >= top - 0.05) {
+            normal = vec3(0.0, 1.0, 0.0);
+            at = vec3(now.x, top, now.z);
+            return true;
+        }
+    }
+    if (e.ground.w < 1e8 && dot(e.ground.xyz, now) < e.ground.w && dot(e.ground.xyz, before) >= e.ground.w - 0.5) {
+        normal = e.ground.xyz;
+        at = now + normal * (e.ground.w - dot(normal, now));
+        return true;
+    }
+    return false;
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.used) return;
+    VfxSprites e = VfxSpritesList(pc.emitters).e[pc.emitter];
+    VfxSpriteList list = VfxSpriteList(pc.sprites);
+    uint at = e.ids.x + i;
+    // Places are filled in turn: is it this one's?
+    uint ahead = (i + e.ids.y - pc.born % e.ids.y) % e.ids.y;
+    float dt = pc.dt;
+    VfxSprite p;
+    if (ahead < pc.births) {
+        p = launch(e, pc.born + ahead);
+        if ((e.ids.w & VFX_SPRITES_FOLLOW) != 0u) {
+            // Left behind by a point on its way, the last ones at its end.
+            uint points = max(uint(e.surface.w), 1u), round = ahead / points, rounds = max(pc.births / points, 1u);
+            VfxPoint q = VfxPoints(pc.points).p[ahead % points];
+            float share = pc.scattered != 0u ? float(rounds - 1u - min(round, rounds - 1u)) / float(rounds) : 0.0;
+            p.position += mix(q.to.xyz, q.from.xyz, share) - vec3(e.rows[0].w, e.rows[1].w, e.rows[2].w);
+            if (pc.dt > 0.0) p.velocity += (q.to.xyz - q.from.xyz) / pc.dt * e.direction.w;
+            if (q.from.w == 0.0) p.age = p.life;
+            if (q.from.w > 1.5 && round == 0u) p.seed |= VFX_CUT;
+            dt *= share;
+            if (p.age >= p.life) {
+                list.s[at] = p;
+                return;
+            }
+        } else if (pc.scattered != 0u) {
+            float share = (float(ahead) + 0.5) / float(pc.births); // how much of the step is left to it
+            p.position -= e.motion.xyz * pc.dt * share;
+            dt *= share;
+        }
+    } else {
+        p = list.s[at];
+        if (p.age >= p.life) return;
+    }
+    p.age += dt;
+    if ((p.seed & VFX_STUCK) == 0u) {
+        vec3 before = p.position;
+        vec3 a = e.force.xyz;
+        if (e.churn.x != 0.0) a += churn(p.position * e.churn.y, pc.time * e.churn.z) * e.churn.x;
+        vec3 middle = vec3(e.rows[0].w, e.rows[1].w, e.rows[2].w);
+        float turning = length(e.vortex.xyz);
+        if (turning > 0.0) {
+            vec3 axis = e.vortex.xyz / turning, r = p.position - middle;
+            r -= axis * dot(axis, r);
+            a += cross(e.vortex.xyz, r) - r * e.vortex.w;
+        }
+        if (e.attract.w != 0.0) {
+            vec3 to = e.attract.xyz - p.position;
+            a += to / max(length(to), 0.25) * e.attract.w;
+        }
+        p.velocity += a * dt;
+        p.velocity = mix(e.air.xyz, p.velocity, exp(-e.force.w * dt));
+        p.position += p.velocity * dt;
+        p.rotation += p.spin * dt;
+        uint mode = uint(e.collide.x);
+        vec3 hit, n;
+        if (mode != VFX_HIT_NONE && struck(e, before, p.position, hit, n)) {
+            if (mode == VFX_HIT_DIE) p.age = p.life;
+            float into = dot(p.velocity, n);
+            if (mode == VFX_HIT_STICK || (into < 0.0 && into > -0.35 && n.y > 0.5)) { // (too slow to bounce again: it lies there)
+                p.seed |= VFX_STUCK;
+                p.velocity = mode == VFX_HIT_STICK ? n * 1e-3 : vec3(0.0);
+            } else if (into < 0.0) {
+                vec3 along = p.velocity - n * into;
+                p.velocity = along * (1.0 - e.collide.z) - n * into * e.collide.y;
+                p.spin *= 0.6;
+            }
+            p.position = hit + n * 0.01;
+        }
+    }
+    list.s[at] = p;
+}

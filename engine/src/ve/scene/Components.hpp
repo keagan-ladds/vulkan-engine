@@ -25,6 +25,10 @@ public:
     float nearPlane = 0.1f;  ///< Near clip distance in metres (> 0; larger = better depth precision).
     float farPlane = 3000.0f;  ///< Far clip distance in metres.
     int priority = 0;  ///< The active camera with the highest priority renders.
+    /// Added to where it is drawn from, without moving its object (m, its own axes): shaking, recoil, sway.
+    /// Not saved. Several things can use it: each adds its share and takes the same away again.
+    glm::vec3 viewOffset{0.0f};
+    glm::vec3 viewTurn{0.0f}; ///< The same for the way it looks: turned about its own x, y and z (radians, small).
 };
 
 /// Draws a Mesh. materials[i] is used by submeshes whose materialSlot == i.

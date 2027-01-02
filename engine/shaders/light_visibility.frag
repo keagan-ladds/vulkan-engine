@@ -43,7 +43,7 @@ void main()
 #ifdef VE_RAY_TRACING
         // As veDirectionalShadow, with rays shared in each 2x2 block: so every pixel gets here.
         if (frame.rayTracing.z > 0.5 && lights.directional[i].shadow.x >= 0) {
-            float raster = reached ? veCascadedShadow(i, P, facing, viewDepth) : 1.0;
+            float raster = reached ? veCascadedShadow(i, P, facing, viewDepth) * (i == 0u ? veSunFilter(P) : 1.0) : 1.0;
             outSun[i] = raster * veRtDirectionalShadowShared(i, P, facing, viewDepth, reached && raster > 0.0);
             continue;
         }

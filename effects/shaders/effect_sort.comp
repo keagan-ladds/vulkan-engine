@@ -1,0 +1,72 @@
+#version 460
+// Puts the particles effect_cull.comp found in order, the furthest first. Each
+// has a 16-bit key and is counted in its key's bin; adding the bins up gives
+// where each key's particles start, and the last mode puts them there.
+//   mode 0: the sum of each block of 256 bins        (256 groups)
+//   mode 1: the sums up to each block                (1 group)
+//   mode 2: the sums up to each bin                  (256 groups)
+//   mode 3: every particle to its place              (indirect)
+//   mode 4: how many groups mode 3 needs, and how many particles there is room for (1 group)
+#define VE_CUSTOM_PUSH_CONSTANTS
+#include "ve.glsl"
+#include "effect_sprites.glsl"
+
+layout(local_size_x = 256) in;
+
+layout(push_constant) uniform Push {
+    uvec2 counts; // a VkDrawIndirectCommand, a VkDispatchIndirectCommand, 0, how many live
+    uvec2 found;
+    uvec2 bins;   // 65536 bins, then 256 block sums
+    uvec2 order;  // the result: a sprite (18 bits) and its emitter (14)
+    uint mode;
+    uint room;
+} pc;
+
+shared uint part[256];
+
+// part[i] = what stood in all entries before it; returns the sum of all.
+uint addUp(uint i)
+{
+    uint own = part[i];
+    for (uint step = 1u; step < 256u; step <<= 1u) { // (each entry ends as the sum up to and with itself)
+        barrier();
+        uint before = (i & step) != 0u ? part[(i | (step - 1u)) - step] : 0u;
+        barrier();
+        part[i] += before;
+    }
+    barrier();
+    uint all = part[255];
+    barrier();
+    part[i] -= own;
+    barrier();
+    return all;
+}
+
+void main()
+{
+    uint i = gl_LocalInvocationID.x, block = gl_WorkGroupID.x;
+    VfxUints bins = VfxUints(pc.bins), counts = VfxUints(pc.counts);
+    if (pc.mode == 0u) {
+        part[i] = bins.v[block * 256u + i];
+        uint all = addUp(i);
+        if (i == 0u) bins.v[65536u + block] = all;
+    } else if (pc.mode == 1u) {
+        part[i] = bins.v[65536u + i];
+        addUp(i);
+        bins.v[65536u + i] = part[i];
+    } else if (pc.mode == 2u) {
+        part[i] = bins.v[block * 256u + i];
+        addUp(i);
+        bins.v[block * 256u + i] = part[i] + bins.v[65536u + block];
+    } else if (pc.mode == 3u) {
+        uint n = gl_GlobalInvocationID.x;
+        if (n >= counts.v[1]) return;
+        VfxUints found = VfxUints(pc.found);
+        uint to = atomicAdd(bins.v[found.v[n * 2u + 1u]], 1u);
+        VfxUints(pc.order).v[to] = found.v[n * 2u];
+    } else if (i == 0u) {
+        uint n = min(counts.v[1], pc.room);
+        counts.v[1] = n;
+        counts.v[4] = (n + 255u) / 256u;
+    }
+}

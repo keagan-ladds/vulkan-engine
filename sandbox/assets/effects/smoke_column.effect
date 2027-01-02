@@ -1,0 +1,59 @@
+{
+  "duration": 3,
+  "loop": true,
+  "controls": [
+    {
+      "name": "density",
+      "value": 1.0,
+      "min": 0.0,
+      "max": 2.0,
+      "fields": [
+        "Smoke.thickness"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "Volume",
+      "name": "Smoke",
+      "enabled": true,
+      "start": 0,
+      "length": 3,
+      "fields": {
+        "shape": "Disc",
+        "sourceSize": [
+          2.0,
+          0.8,
+          2.0
+        ],
+        "offset": [
+          0,
+          0.4,
+          0
+        ],
+        "width": 7,
+        "height": 14,
+        "lasts": 4,
+        "fuel": 0,
+        "heat": 0.25,
+        "smoke": 2.0,
+        "outwards": 1.0,
+        "upwards": 2.5,
+        "cooling": 0.25,
+        "smokeFade": 0.05,
+        "rise": 7,
+        "smokeWeight": -1.6,
+        "swirl": 0.8,
+        "thickness": 3,
+        "brightness": 0,
+        "detail": 0.75,
+        "color": [
+          0.24,
+          0.23,
+          0.22
+        ]
+      },
+      "modules": []
+    }
+  ]
+}
